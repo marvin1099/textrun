@@ -4,10 +4,12 @@ Displays a semi-transparent overlay over the entire screen.
 User clicks to set first corner, drags, releases to set second corner.
 Escape cancels.
 
+Works on both X11 and Wayland by using WA_TranslucentBackground.
+
 Usage:
     selector = RegionSelector()
-    selector.show()
-    # ... in your code, connect to selector.region_selected signal
+    selector.region_selected.connect(my_callback)
+    selector.start()
 """
 
 from __future__ import annotations
@@ -26,13 +28,12 @@ class RegionSelector(QWidget):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setWindowFlags(
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool
+            Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
         )
-        # Near-invisible background so clicks are captured
-        # (not WA_TranslucentBackground - that causes click-through)
-        self.setStyleSheet("background-color: #01000000;")
+        # WA_TranslucentBackground enables proper alpha compositing on Wayland
+        # and X11. The window still receives mouse events (unlike X11 click-through
+        # issues which don't apply on Wayland).
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
 
         self.setMouseTracking(True)
@@ -60,8 +61,8 @@ class RegionSelector(QWidget):
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
 
-        # Dark overlay over everything
-        painter.fillRect(self.rect(), QColor(0, 0, 0, 80))
+        # Semi-transparent dark overlay (~80% transparent = 20% opaque)
+        painter.fillRect(self.rect(), QColor(0, 0, 0, 51))
 
         if not self._rect.isNull():
             # Clear the selected area so the user sees through it
