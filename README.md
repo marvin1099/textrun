@@ -25,12 +25,12 @@ Captures screen content via screenshots, extracts text with OCR, and reads it al
 
 ```bash
 # Install textrun for your platform
-uv tool install "textrun[wayland]"    # Wayland (Sway, Hyprland, GNOME, KDE)
-uv tool install "textrun[x11]"        # X11
-uv tool install "textrun[mac-win]"    # Windows / macOS
+uv tool install --with 'textrun[wayland]' .    # Wayland (Sway, Hyprland, GNOME, KDE)
+uv tool install --with 'textrun[x11]' .        # X11
+uv tool install --with 'textrun[mac-win]' .    # Windows / macOS
 
 # With GUI
-uv tool install "textrun[wayland,gui]"
+uv tool install --with 'textrun[wayland,gui]' .
 ```
 
 ### Alternative: pipx
