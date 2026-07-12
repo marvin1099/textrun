@@ -18,6 +18,13 @@ CONFIG_FILENAME = "config.toml"
 BUNDLED_DEFAULTS = "default.toml"
 
 
+def detect_profile() -> str:
+    """Detect the appropriate profile based on the session type."""
+    if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland":
+        return "wayland"
+    return "global"
+
+
 def get_config_dir() -> Path:
     """Return the XDG config directory for textrun."""
     xdg = os.environ.get("XDG_CONFIG_HOME")

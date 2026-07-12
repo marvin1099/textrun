@@ -24,7 +24,7 @@ class TestBuildParser:
     def test_defaults(self):
         parser = build_parser()
         args = parser.parse_args([])
-        assert args.profile == "global"
+        assert args.profile is None
         assert args.verbose is False
         assert args.gui is False
         assert args.region is None

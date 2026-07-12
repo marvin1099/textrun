@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from textrun import __version__
-from textrun.config import load_config
+from textrun.config import load_config, detect_profile
 from textrun.pipeline import Pipeline
 
 
@@ -58,8 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-p",
         "--profile",
-        default="global",
-        help="Profile to use (default: global)",
+        default=None,
+        help="Profile to use (default: auto-detect session type)",
     )
     parser.add_argument(
         "--list-profiles",
@@ -109,6 +109,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
     setup_logging(args.verbose)
+    profile = args.profile or detect_profile()
 
     if args.gui:
         try:
@@ -120,7 +121,7 @@ def main(argv: list[str] | None = None) -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
-        config = load_config(args.config, profile=args.profile)
+        config = load_config(args.config, profile=profile)
         run_gui(config)
         sys.exit(0)
 
@@ -141,7 +142,7 @@ def main(argv: list[str] | None = None) -> None:
         x, y, w, h = args.region
         overrides["region"] = {"x": x, "y": y, "width": w, "height": h}
 
-    config = load_config(args.config, profile=args.profile)
+    config = load_config(args.config, profile=profile)
     if overrides:
         config._profile_data.update(overrides)
 

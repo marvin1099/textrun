@@ -30,7 +30,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from textrun.config import Config, load_config, get_config_dir, CONFIG_FILENAME
+from textrun.config import (
+    Config,
+    load_config,
+    get_config_dir,
+    CONFIG_FILENAME,
+    detect_profile,
+)
 from textrun.gui.region_selector import QtRegionSelector, select_region
 
 logger = logging.getLogger(__name__)
@@ -194,8 +200,13 @@ class MainWindow(QMainWindow):
 
     def _populate_profiles(self) -> None:
         self.profile_combo.clear()
-        for p in self.config.list_profiles():
+        profiles = self.config.list_profiles()
+        for p in profiles:
             self.profile_combo.addItem(p)
+        # Auto-select detected profile if available
+        detected = detect_profile()
+        idx = profiles.index(detected) if detected in profiles else 0
+        self.profile_combo.setCurrentIndex(idx)
 
     def _on_profile_changed(self, name: str) -> None:
         # Reload config for this profile
