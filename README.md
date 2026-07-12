@@ -1,0 +1,317 @@
+# textrun
+
+Generalized Wayland-compatible text reader with OCR and TTS.
+Captures screen content via screenshots, extracts text with OCR, and reads it aloud.
+
+## Features
+
+- **OCR from screen** — capture any region or full screen, extract text
+- **Auto-scroll** — scrolls and re-captures until no new content appears
+- **Text stitching** — deduplicates overlapping OCR frames into clean text
+- **TTS output** — reads extracted text aloud via system TTS or command fallback
+- **Configurable backends** — every step (screenshot, scroll, OCR, TTS, audio) is swappable
+- **Chain fallback** — if a backend fails, the next in chain is tried automatically
+- **Profiles** — per-app settings (Firefox, games, terminals) with inheritance from global
+- **GUI** — PySide6 config manager with region picker, profile editor, backend reorder
+- **Wayland support** — dotool/ydotool for scroll, grim for screenshots, speech-dispatcher for TTS
+
+## Installation
+
+### Recommended: uv
+
+[uv](https://docs.astral.sh/uv/) is the fastest way to install Python tools.
+
+```bash
+# Install uv if you don't have it
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Install textrun as a standalone tool
+uv tool install textrun
+
+# With GUI support
+uv tool install "textrun[gui]"
+```
+
+### Alternative: pipx
+
+[pipx](https://pypa.github.io/pipx/) installs Python CLI tools in isolated environments.
+
+```bash
+# Install pipx if you don't have it
+pip install pipx
+
+# Install textrun
+pipx install textrun
+
+# With GUI support
+pipx install "textrun[gui]"
+```
+
+### Last resort: pip
+
+```bash
+pip install --user textrun
+
+# With GUI support
+pip install --user "textrun[gui]"
+```
+
+Make sure `~/.local/bin` is in your `PATH`.
+
+## Usage
+
+```bash
+# Basic usage (global profile)
+textrun
+
+# Use a specific profile
+textrun -p wayland
+textrun -p firefox
+textrun -p game-terminal
+
+# Capture a specific region
+textrun -p wayland --region 100,200,800,600
+
+# Save text to file
+textrun -p firefox -o output.txt
+
+# Disable TTS
+textrun --no-tts
+
+# Override settings
+textrun --scroll-amount 5 --max-scrolls 100
+
+# List available profiles
+textrun --list-profiles
+
+# Launch the GUI
+textrun --gui
+textrun -p wayland --gui
+
+# Verbose logging
+textrun -v -p wayland
+```
+
+## Configuration
+
+Config file: `~/.config/textrun/config.toml`
+
+### Backend types
+
+Every backend in the config has a `type` field:
+
+| Type | Description | Example |
+|------|-------------|---------|
+| `command` | Runs an external program via subprocess | grim, dotool, piper |
+| `library` | Calls a Python library function directly | pytesseract, rapidocr |
+| `adapter` | Calls a textrun adapter for stateful libraries | speechd, pyttsx3 |
+
+### Config example
+
+```toml
+# Global defaults (inherited by all profiles)
+[global]
+scroll_amount = 3
+scroll_delay = 1.0
+max_scroll_attempts = 50
+language = "eng"
+tts_enabled = true
+
+# Screenshot backend chain
+[global.screenshot]
+chain = ["pyscreenshot", "grim", "spectacle"]
+
+[global.screenshot.backends.grim]
+type = "command"
+program = "grim"
+args = ["{output_path}"]
+
+# Scroll backend chain
+[global.scroll]
+chain = ["pyautogui", "xdotool", "dotool", "ydotool"]
+
+[global.scroll.backends.dotool]
+type = "command"
+program = "dotool"
+args = []
+stdin = "wheel {scroll_amount}"
+
+# OCR backend chain
+[global.ocr]
+chain = ["tesseract", "rapidocr"]
+
+[global.ocr.backends.tesseract]
+type = "library"
+library = "pytesseract"
+function = "image_to_string"
+args = { image = "{image_path}", lang = "{language}" }
+
+# TTS backend chain
+[global.tts]
+chain = ["speechd", "pyttsx3", "piper", "espeak-ng"]
+
+[global.tts.backends.speechd]
+type = "adapter"
+adapter = "textrun.adapters"
+function = "speechd_say"
+```
+
+### Placeholders
+
+Placeholders like `{key}` are resolved from the runtime context:
+
+| Placeholder | Source |
+|-------------|--------|
+| `{scroll_amount}` | config `scroll_amount` |
+| `{output_path}` | generated per run |
+| `{image_path}` | generated per run |
+| `{text}` | OCR output |
+| `{audio_path}` | generated per run |
+| `{language}` | config `language` |
+| `{region_str}` | formatted region |
+
+### Commands
+
+Command backends support these fields:
+
+```toml
+[backends.my-command]
+type = "command"
+program = "dotool"           # binary name, resolved via PATH
+args = ["arg1", "{var}"]     # list, placeholders resolved
+stdin = "text {var}"         # string: piped to stdin
+env = { KEY = "val" }        # extra environment variables
+stdout = true                # capture stdout
+stderr = true                # capture stderr
+```
+
+## Profiles
+
+Profiles inherit from `global` by default. Override only what differs.
+
+### Built-in profiles
+
+| Profile | Description |
+|---------|-------------|
+| `global` | Base defaults for all settings |
+| `wayland` | dotool scroll, grim screenshots |
+| `firefox` | Larger scroll amount, slower delay |
+| `game-terminal` | Arrow key scroll, no TTS, fast timing |
+
+### Profile example
+
+```toml
+[profiles.firefox]
+inherits = "global"
+scroll_amount = 5
+scroll_delay = 1.5
+
+[profiles.firefox.scroll]
+chain = ["dotool"]
+```
+
+### Region in profiles
+
+Set a capture region per profile:
+
+```toml
+[profiles.firefox]
+inherits = "global"
+scroll_amount = 5
+
+[profiles.firefox.region]
+x = 100
+y = 200
+width = 800
+height = 600
+```
+
+## GUI
+
+Requires PySide6 (install with `pip install textrun[gui]`).
+
+```bash
+textrun --gui
+```
+
+Features:
+- **Profile selector** — switch between profiles
+- **Region picker** — click and drag to select capture area
+- **Backend reorder** — drag and drop to change fallback order
+- **Copy command** — copies `textrun -p <profile>` to clipboard
+- **Save config** — writes settings to `~/.config/textrun/config.toml`
+
+## Backend defaults
+
+### Screenshot
+
+| Order | Backend | Type | Notes |
+|-------|---------|------|-------|
+| 1 | pyscreenshot | adapter | Auto-detects Wayland/X11 |
+| 2 | grim | command | Wayland native (wlroots) |
+| 3 | spectacle | command | KDE native |
+
+### Scroll
+
+| Order | Backend | Type | Notes |
+|-------|---------|------|-------|
+| 1 | pyautogui | adapter | X11, may prompt on Wayland |
+| 2 | xdotool | command | X11 only |
+| 3 | dotool | command | Wayland, needs /dev/uinput |
+| 4 | ydotool | command | Wayland, needs ydotoold |
+
+**Wayland profile order:** dotool → ydotool → pyautogui → xdotool
+
+### OCR
+
+| Order | Backend | Type | Notes |
+|-------|---------|------|-------|
+| 1 | tesseract | library | Fast, good for clean text |
+| 2 | rapidocr | library | Better accuracy, heavier |
+
+### TTS
+
+| Order | Backend | Type | Notes |
+|-------|---------|------|-------|
+| 1 | speechd | adapter | Linux system standard |
+| 2 | pyttsx3 | adapter | Cross-platform (Win/Mac/Linux) |
+| 3 | piper | command | Neural quality, needs model |
+| 4 | espeak-ng | command | Robotic, always available |
+
+### Audio playback
+
+| Order | Backend | Type | Notes |
+|-------|---------|------|-------|
+| 1 | playsound3 | adapter | Cross-platform via GStreamer |
+| 2 | mpv | command | Plays anything |
+| 3 | ffplay | command | Fallback |
+
+## Optional dependencies
+
+```bash
+# OCR
+pip install pytesseract          # + tesseract-ocr system package
+pip install rapidocr-onnxruntime
+
+# Scroll
+pip install pyautogui            # X11 only
+
+# TTS
+pip install pyttsx3              # cross-platform system TTS
+
+# Screenshots
+pip install pyscreenshot         # Wayland portal support
+
+# GUI
+pip install PySide6              # LGPL v3
+```
+
+Or install all extras:
+
+```bash
+pip install "textrun[all,gui]"
+```
+
+## License
+
+MIT
