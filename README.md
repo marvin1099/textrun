@@ -225,7 +225,7 @@ height = 600
 
 ## GUI
 
-Requires PySide6 (install with `pip install textrun[gui]`).
+Requires PySide6 (install with `uv tool install "textrun[gui]"`).
 
 ```bash
 textrun --gui
@@ -287,26 +287,26 @@ Features:
 
 ```bash
 # OCR
-pip install pytesseract          # + tesseract-ocr system package
-pip install rapidocr-onnxruntime
+uv pip install pytesseract          # + tesseract-ocr system package
+uv pip install rapidocr-onnxruntime
 
 # Scroll
-pip install pyautogui            # X11 only
+uv pip install pyautogui            # X11 only
 
 # TTS
-pip install pyttsx3              # cross-platform system TTS
+uv pip install pyttsx3              # cross-platform system TTS
 
 # Screenshots
-pip install pyscreenshot         # Wayland portal support
+uv pip install pyscreenshot         # Wayland portal support
 
 # GUI
-pip install PySide6              # LGPL v3
+uv pip install PySide6              # LGPL v3
 ```
 
 Or install all extras:
 
 ```bash
-pip install "textrun[all,gui]"
+uv tool install "textrun[all,gui]"
 ```
 
 ## License
