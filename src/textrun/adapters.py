@@ -1,0 +1,99 @@
+"""Adapter functions for stateful libraries that need initialization.
+
+These are referenced from config as type="adapter" backends.
+Each adapter is a simple function that takes a context dict
+and returns a result string (or raises on failure).
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+
+def speechd_say(context: dict[str, Any]) -> str:
+    """Speak text using speech-dispatcher."""
+    text = context.get("text", "")
+    if not text:
+        return ""
+
+    import speechd
+
+    client = speechd.Client()
+    try:
+        client.set_output_module(context.get("speechd_module", "pico"))
+        client.set_language(context.get("language", "eng"))
+        client.speak(text)
+        client.close()
+    except Exception as exc:
+        client.close()
+        raise RuntimeError(f"speech-dispatcher failed: {exc}") from exc
+
+    return text
+
+
+def pyttsx3_say(context: dict[str, Any]) -> str:
+    """Speak text using pyttsx3 (wraps system TTS engine)."""
+    text = context.get("text", "")
+    if not text:
+        return ""
+
+    import pyttsx3
+
+    engine = pyttsx3.init()
+    rate = context.get("pyttsx3_rate")
+    if rate is not None:
+        engine.setProperty("rate", rate)
+    volume = context.get("pyttsx3_volume")
+    if volume is not None:
+        engine.setProperty("volume", volume)
+    engine.say(text)
+    engine.runAndWait()
+
+    return text
+
+
+def playsound3_play(context: dict[str, Any]) -> str:
+    """Play an audio file using playsound3."""
+    path = context.get("audio_path", "")
+    if not path:
+        raise RuntimeError("No audio_path provided")
+
+    from playsound3 import playsound
+
+    playsound(path)
+    return path
+
+
+def pyscreenshot_capture(context: dict[str, Any]) -> str:
+    """Capture a screenshot using pyscreenshot."""
+    output_path = context.get("output_path", "/tmp/textrun/screenshot.png")
+
+    import pyscreenshot as ImageGrab
+
+    img = ImageGrab.grab()
+    img.save(output_path)
+    return output_path
+
+
+def pyautogui_scroll(context: dict[str, Any]) -> str:
+    """Scroll using pyautogui."""
+    amount = int(context.get("scroll_amount", 3))
+
+    import pyautogui
+
+    pyautogui.scroll(amount)
+    return f"scrolled {amount}"
+
+
+def pyautogui_screenshot(context: dict[str, Any]) -> str:
+    """Take a screenshot using pyautogui."""
+    output_path = context.get("output_path", "/tmp/textrun/screenshot.png")
+
+    import pyautogui
+
+    img = pyautogui.screenshot()
+    img.save(output_path)
+    return output_path

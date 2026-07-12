@@ -1,0 +1,116 @@
+"""CLI entry point for textrun."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+from textrun import __version__
+from textrun.config import load_config
+from textrun.pipeline import Pipeline
+
+
+def setup_logging(verbose: bool = False) -> None:
+    level = logging.DEBUG if verbose else logging.INFO
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="textrun",
+        description="Generalized text reader with OCR and TTS",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
+    parser.add_argument(
+        "-v", "--verbose",
+        action="store_true",
+        help="Enable debug logging",
+    )
+    parser.add_argument(
+        "-c", "--config",
+        type=Path,
+        default=None,
+        help="Path to config file (default: ~/.config/textrun/config.toml)",
+    )
+    parser.add_argument(
+        "-p", "--profile",
+        default="global",
+        help="Profile to use (default: global)",
+    )
+    parser.add_argument(
+        "--list-profiles",
+        action="store_true",
+        help="List available profiles and exit",
+    )
+    parser.add_argument(
+        "--no-tts",
+        action="store_true",
+        help="Disable text-to-speech output",
+    )
+    parser.add_argument(
+        "--scroll-amount",
+        type=int,
+        default=None,
+        help="Override scroll amount (wheel clicks)",
+    )
+    parser.add_argument(
+        "--max-scrolls",
+        type=int,
+        default=None,
+        help="Override max scroll attempts",
+    )
+    parser.add_argument(
+        "-o", "--output",
+        type=Path,
+        default=None,
+        help="Save extracted text to file instead of stdout",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    setup_logging(args.verbose)
+
+    if args.list_profiles:
+        cfg = load_config(args.config, profile="global")
+        for p in cfg.list_profiles():
+            print(p)
+        sys.exit(0)
+
+    overrides: dict = {}
+    if args.no_tts:
+        overrides["tts_enabled"] = False
+    if args.scroll_amount is not None:
+        overrides["scroll_amount"] = args.scroll_amount
+    if args.max_scrolls is not None:
+        overrides["max_scroll_attempts"] = args.max_scrolls
+
+    config = load_config(args.config, profile=args.profile)
+    if overrides:
+        config._profile_data.update(overrides)
+
+    logger = logging.getLogger("textrun")
+    logger.info("Using profile: %s", config.profile)
+
+    pipeline = Pipeline(config)
+    text = pipeline.run()
+
+    if args.output:
+        args.output.write_text(text, encoding="utf-8")
+        logger.info("Text saved to %s", args.output)
+    else:
+        print(text)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,19 @@
+# Example: Game terminal profile
+# Games often use arrow keys for scrolling and have different timing
+
+[profile]
+inherits = "global"
+scroll_amount = 1
+tts_enabled = false
+scroll_delay = 0.5
+
+[profile.scroll]
+chain = ["xdotool"]
+
+[profile.scroll.backends.xdotool]
+type = "command"
+program = "xdotool"
+args = ["key", "Down"]
+stdout = false
+stderr = true
+env = {}

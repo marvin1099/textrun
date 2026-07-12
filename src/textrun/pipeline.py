@@ -1,0 +1,121 @@
+"""Pipeline orchestrator: capture -> scroll -> diff -> ocr -> tts."""
+
+from __future__ import annotations
+
+import logging
+import shutil
+import time
+from pathlib import Path
+from typing import Any
+
+from textrun.backends import audio, ocr, screenshot, scroll, tts
+from textrun.config import Config
+from textrun.diff import images_differ
+from textrun.stitcher import stitch_text
+
+logger = logging.getLogger(__name__)
+
+
+class Pipeline:
+    """Orchestrates the full textrun pipeline."""
+
+    def __init__(self, config: Config):
+        self.config = config
+        self.ctx = config.build_context()
+
+    def run(self) -> str:
+        """Execute the full pipeline. Returns the extracted text."""
+        output_dir = Path(self.ctx["output_dir"])
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        screenshot_path = str(output_dir / "screenshot.png")
+        prev_screenshot = str(output_dir / "screenshot_prev.png")
+        tts_path = str(output_dir / "tts_output.wav")
+
+        frames: list[str] = []
+        attempt = 0
+        max_attempts = self.ctx["max_scroll_attempts"]
+
+        logger.info("Starting capture loop (max %d attempts)", max_attempts)
+
+        while attempt < max_attempts:
+            attempt += 1
+            logger.info("--- Attempt %d/%d ---", attempt, max_attempts)
+
+            ctx = {
+                **self.ctx,
+                "output_path": screenshot_path,
+                "tts_output_path": tts_path,
+            }
+
+            # 1. Capture screenshot
+            ss_cfg = self.config.get_section("screenshot")
+            result = screenshot.capture(ss_cfg, ctx)
+            if not result.success:
+                logger.error("Screenshot failed: %s", result.error)
+                break
+            logger.info("Screenshot captured: %s", screenshot_path)
+
+            # 2. Check if content changed from previous frame
+            if attempt > 1 and Path(prev_screenshot).is_file():
+                diff_threshold = self.ctx.get("diff_threshold", 5)
+                if not images_differ(prev_screenshot, screenshot_path, diff_threshold):
+                    logger.info("No change detected, stopping capture loop")
+                    break
+
+            # 3. OCR the screenshot
+            ocr_cfg = self.config.get_section("ocr")
+            ocr_ctx = {**ctx, "image_path": screenshot_path}
+            ocr_result = ocr.extract_text(ocr_cfg, ocr_ctx)
+            if ocr_result.success and ocr_result.output:
+                frames.append(ocr_result.output)
+                logger.info(
+                    "OCR extracted %d chars", len(ocr_result.output)
+                )
+            else:
+                logger.warning("OCR failed or returned empty: %s", ocr_result.error)
+
+            # 4. Save current as previous for next diff
+            if Path(screenshot_path).is_file():
+                shutil.copy2(screenshot_path, prev_screenshot)
+
+            # 5. Scroll
+            scroll_cfg = self.config.get_section("scroll")
+            scroll_result = scroll.scroll(scroll_cfg, ctx)
+            if not scroll_result.success:
+                logger.error("Scroll failed: %s", scroll_result.error)
+                break
+
+            # 6. Wait for content to settle
+            delay = self.ctx.get("scroll_delay", 1.0)
+            logger.debug("Waiting %.1fs for scroll", delay)
+            time.sleep(delay)
+
+        logger.info("Capture loop finished after %d attempts", attempt)
+
+        # 7. Stitch all frames together
+        if not frames:
+            logger.warning("No text frames collected")
+            return ""
+
+        final_text = stitch_text(frames)
+        logger.info("Stitched text: %d chars, %d lines",
+                     len(final_text), len(final_text.splitlines()))
+
+        # 8. TTS
+        if self.ctx.get("tts_enabled", True) and final_text.strip():
+            tts_cfg = self.config.get_section("tts")
+            tts_ctx = {**ctx, "text": final_text, "tts_output_path": tts_path}
+            tts_result = tts.synthesize(tts_cfg, tts_ctx)
+
+            if tts_result.success:
+                audio_path = tts_result.output or tts_path
+                audio_cfg = self.config.get_section("audio")
+                audio_ctx = {**ctx, "audio_path": audio_path}
+                audio_result = audio.play(audio_cfg, audio_ctx)
+                if not audio_result.success:
+                    logger.error("Audio playback failed: %s", audio_result.error)
+            else:
+                logger.error("TTS failed: %s", tts_result.error)
+
+        return final_text

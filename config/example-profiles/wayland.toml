@@ -1,0 +1,38 @@
+# Example: Wayland profile for Hyprland/Sway
+# Copy relevant sections into your config.toml
+
+[profile]
+inherits = "global"
+scroll_amount = 4
+scroll_delay = 1.2
+
+[profile.screenshot]
+chain = ["grim"]
+
+[profile.screenshot.backends.grim]
+type = "command"
+program = "grim"
+args = ["-g", "{region}", "{output_path}"]
+stdout = false
+stderr = true
+env = {}
+
+[profile.scroll]
+chain = ["dotool", "ydotool"]
+
+[profile.scroll.backends.dotool]
+type = "command"
+program = "dotool"
+args = []
+stdin = "wheel {scroll_amount}"
+stdout = false
+stderr = true
+env = {}
+
+[profile.scroll.backends.ydotool]
+type = "command"
+program = "ydotool"
+args = ["mousemove", "--wheel", "--", "0", "{scroll_amount}"]
+stdout = false
+stderr = true
+env = {}

@@ -1,0 +1,19 @@
+# Example: Firefox profile
+# Firefox uses smooth scrolling, needs larger scroll amounts
+
+[profile]
+inherits = "global"
+scroll_amount = 5
+scroll_delay = 1.5
+
+[profile.scroll]
+chain = ["dotool"]
+
+[profile.scroll.backends.dotool]
+type = "command"
+program = "dotool"
+args = []
+stdin = "wheel {scroll_amount}"
+stdout = false
+stderr = true
+env = {}

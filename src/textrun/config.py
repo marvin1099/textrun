@@ -1,0 +1,169 @@
+"""Configuration loading with profile inheritance and placeholder resolution."""
+
+from __future__ import annotations
+
+import logging
+import os
+from copy import deepcopy
+from pathlib import Path
+from typing import Any
+
+import toml
+
+logger = logging.getLogger(__name__)
+
+CONFIG_APP_DIR = "textrun"
+CONFIG_FILENAME = "config.toml"
+BUNDLED_DEFAULTS = "default.toml"
+
+
+def get_config_dirs() -> list[Path]:
+    """Return possible config directories in priority order."""
+    dirs = []
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    if xdg:
+        dirs.append(Path(xdg) / CONFIG_APP_DIR)
+    home = Path.home()
+    dirs.append(home / ".config" / CONFIG_APP_DIR)
+    return dirs
+
+
+def find_config_file() -> Path | None:
+    """Find the user config file."""
+    for d in get_config_dirs():
+        p = d / CONFIG_FILENAME
+        if p.is_file():
+            return p
+    return None
+
+
+def get_bundled_default_path() -> Path:
+    """Return path to the bundled default.toml."""
+    return Path(__file__).parent.parent.parent / "config" / BUNDLED_DEFAULTS
+
+
+def load_toml(path: Path) -> dict[str, Any]:
+    """Load a TOML file."""
+    logger.debug("Loading config: %s", path)
+    return toml.load(path)
+
+
+def merge_dicts(base: dict, override: dict) -> dict:
+    """Deep merge override into base. Override values win."""
+    result = deepcopy(base)
+    for key, value in override.items():
+        if key in result and isinstance(result[key], dict) and isinstance(value, dict):
+            result[key] = merge_dicts(result[key], value)
+        else:
+            result[key] = deepcopy(value)
+    return result
+
+
+def resolve_inheritance(
+    profiles: dict[str, dict[str, Any]], global_cfg: dict[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """Resolve profile inheritance. Each profile inherits from 'global' by default,
+    or from the 'inherits' field if specified."""
+    resolved: dict[str, dict[str, Any]] = {}
+
+    for name, profile in profiles.items():
+        parent_name = profile.get("inherits", "global")
+        if parent_name == "global":
+            parent = global_cfg
+        elif parent_name in resolved:
+            parent = resolved[parent_name]
+        else:
+            parent = global_cfg
+            logger.warning(
+                "Profile '%s' inherits from '%s' which is not yet resolved, "
+                "falling back to global",
+                name,
+                parent_name,
+            )
+        resolved[name] = merge_dicts(parent, profile)
+
+    return resolved
+
+
+class Config:
+    """Main configuration object."""
+
+    def __init__(self, data: dict[str, Any], profile: str = "global"):
+        self._data = data
+        self._profile = profile
+        self._profile_data = self._resolve_profile(profile)
+
+    def _resolve_profile(self, profile_name: str) -> dict[str, Any]:
+        """Get the merged config for a specific profile."""
+        global_cfg = self._data.get("global", {})
+        profiles = self._data.get("profiles", {})
+        resolved = resolve_inheritance(profiles, global_cfg)
+        if profile_name == "global":
+            return global_cfg
+        if profile_name in resolved:
+            return resolved[profile_name]
+        logger.warning("Profile '%s' not found, using global", profile_name)
+        return global_cfg
+
+    @property
+    def profile(self) -> str:
+        return self._profile
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """Get a top-level setting from the active profile."""
+        return self._profile_data.get(key, default)
+
+    def get_section(self, section: str) -> dict[str, Any]:
+        """Get a section (e.g. 'scroll', 'screenshot') from the active profile."""
+        return self._profile_data.get(section, {})
+
+    def get_chain(self, section: str) -> list[str]:
+        """Get the backend chain for a section."""
+        return self.get_section(section).get("chain", [])
+
+    def get_backends(self, section: str) -> dict[str, dict[str, Any]]:
+        """Get all backend definitions for a section."""
+        section_cfg = self.get_section(section)
+        return section_cfg.get("backends", {})
+
+    def build_context(self, **overrides: Any) -> dict[str, Any]:
+        """Build a context dict from global settings + overrides."""
+        ctx = {
+            "scroll_amount": self.get("scroll_amount", 3),
+            "scroll_delay": self.get("scroll_delay", 1.0),
+            "max_scroll_attempts": self.get("max_scroll_attempts", 50),
+            "language": self.get("language", "eng"),
+            "tts_enabled": self.get("tts_enabled", True),
+            "command_timeout": self.get("command_timeout", 30),
+            "diff_threshold": self.get("diff_threshold", 5),
+            "output_dir": self.get("output_dir", "/tmp/textrun"),
+        }
+        ctx.update(overrides)
+        return ctx
+
+    def list_profiles(self) -> list[str]:
+        """List all available profile names."""
+        return ["global"] + list(self._data.get("profiles", {}).keys())
+
+
+def load_config(
+    user_config: Path | None = None, profile: str = "global"
+) -> Config:
+    """Load configuration: bundled defaults + user overrides + profile resolution."""
+    bundled = get_bundled_default_path()
+    if bundled.is_file():
+        data = load_toml(bundled)
+    else:
+        data = {}
+        logger.warning("No bundled default.toml found at %s", bundled)
+
+    if user_config and user_config.is_file():
+        user_data = load_toml(user_config)
+        data = merge_dicts(data, user_data)
+    else:
+        found = find_config_file()
+        if found:
+            user_data = load_toml(found)
+            data = merge_dicts(data, user_data)
+
+    return Config(data, profile=profile)

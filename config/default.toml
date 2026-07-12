@@ -1,0 +1,233 @@
+# textrun default configuration
+# This file defines all defaults. User config overrides these.
+# Profile-specific settings override their parent profile.
+#
+# Backend types:
+#   "command"  - runs an external program via subprocess
+#   "library"  - calls a Python library function directly
+#   "adapter"  - calls a textrun adapter function (for stateful libs)
+#
+# Placeholders: {key} in args/stdin/env values are resolved from context.
+
+# ── Global defaults ──────────────────────────────────────────
+[global]
+scroll_amount = 3
+scroll_delay = 1.0
+max_scroll_attempts = 50
+command_timeout = 30
+diff_threshold = 5
+tts_enabled = true
+language = "eng"
+output_dir = "/tmp/textrun"
+
+# ── Screenshot ───────────────────────────────────────────────
+[global.screenshot]
+chain = ["pyscreenshot", "grim", "spectacle"]
+
+[global.screenshot.backends.pyscreenshot]
+type = "adapter"
+adapter = "textrun.adapters"
+function = "pyscreenshot_capture"
+
+[global.screenshot.backends.grim]
+type = "command"
+program = "grim"
+args = ["{output_path}"]
+stdout = false
+stderr = true
+env = {}
+
+[global.screenshot.backends.spectacle]
+type = "command"
+program = "spectacle"
+args = ["--background", "--nonotify", "--output", "{output_path}"]
+stdout = false
+stderr = true
+env = {}
+
+# ── Scroll ───────────────────────────────────────────────────
+[global.scroll]
+chain = ["pyautogui", "xdotool", "dotool", "ydotool"]
+
+[global.scroll.backends.pyautogui]
+type = "adapter"
+adapter = "textrun.adapters"
+function = "pyautogui_scroll"
+
+[global.scroll.backends.xdotool]
+type = "command"
+program = "xdotool"
+args = ["key", "--repeat", "{scroll_amount}", "Down"]
+stdout = false
+stderr = true
+env = {}
+
+[global.scroll.backends.dotool]
+type = "command"
+program = "dotool"
+args = []
+stdin = "wheel {scroll_amount}"
+stdout = false
+stderr = true
+env = {}
+
+[global.scroll.backends.ydotool]
+type = "command"
+program = "ydotool"
+args = ["mousemove", "--wheel", "--", "0", "{scroll_amount}"]
+stdout = false
+stderr = true
+env = {}
+
+# ── OCR ──────────────────────────────────────────────────────
+[global.ocr]
+chain = ["tesseract", "rapidocr"]
+
+[global.ocr.backends.tesseract]
+type = "library"
+library = "pytesseract"
+function = "image_to_string"
+args = { image = "{image_path}", lang = "{language}" }
+
+[global.ocr.backends.rapidocr]
+type = "library"
+library = "rapidocr_onnxruntime"
+function = "predict"
+args = { image = "{image_path}" }
+
+# ── TTS ──────────────────────────────────────────────────────
+# speechd: Linux system standard (wraps 18+ engines)
+# pyttsx3: Cross-platform (SAPI5 on Win, NSSpeechSynth on Mac, eSpeak on Linux)
+# piper: Neural quality, command-based fallback
+# espeak-ng: Robotic but always available
+[global.tts]
+chain = ["speechd", "pyttsx3", "piper", "espeak-ng"]
+
+[global.tts.backends.speechd]
+type = "adapter"
+adapter = "textrun.adapters"
+function = "speechd_say"
+
+[global.tts.backends.pyttsx3]
+type = "adapter"
+adapter = "textrun.adapters"
+function = "pyttsx3_say"
+
+[global.tts.backends.piper]
+type = "command"
+program = "piper"
+args = ["--model", "{model_path}", "--output_file", "{output_path}"]
+stdin = true
+stdout = false
+stderr = true
+env = {}
+
+[global.tts.backends.espeak-ng]
+type = "command"
+program = "espeak-ng"
+args = ["-w", "{output_path}", "{text}"]
+stdout = false
+stderr = true
+env = {}
+
+# ── Audio playback ───────────────────────────────────────────
+[global.audio]
+chain = ["playsound3", "mpv", "ffplay"]
+
+[global.audio.backends.playsound3]
+type = "adapter"
+adapter = "textrun.adapters"
+function = "playsound3_play"
+
+[global.audio.backends.mpv]
+type = "command"
+program = "mpv"
+args = ["--vo=null", "--no-video", "--no-terminal", "{audio_path}"]
+stdout = false
+stderr = true
+env = {}
+
+[global.audio.backends.ffplay]
+type = "command"
+program = "ffplay"
+args = ["-v", "0", "-nodisp", "-autoexit", "{audio_path}"]
+stdout = false
+stderr = true
+env = {}
+
+# ── Profiles ─────────────────────────────────────────────────
+# Profiles inherit from 'global' by default.
+# Override only what differs; everything else stays the same.
+
+[profiles.wayland]
+inherits = "global"
+
+[profiles.wayland.screenshot]
+chain = ["grim", "pyscreenshot", "spectacle"]
+
+[profiles.wayland.scroll]
+chain = ["dotool", "ydotool", "pyautogui", "xdotool"]
+
+[profiles.wayland.scroll.backends.dotool]
+type = "command"
+program = "dotool"
+args = []
+stdin = "wheel {scroll_amount}"
+stdout = false
+stderr = true
+env = {}
+
+[profiles.wayland.scroll.backends.ydotool]
+type = "command"
+program = "ydotool"
+args = ["mousemove", "--wheel", "--", "0", "{scroll_amount}"]
+stdout = false
+stderr = true
+env = {}
+
+[profiles.wayland.scroll.backends.pyautogui]
+type = "adapter"
+adapter = "textrun.adapters"
+function = "pyautogui_scroll"
+
+[profiles.wayland.scroll.backends.xdotool]
+type = "command"
+program = "xdotool"
+args = ["key", "--repeat", "{scroll_amount}", "Down"]
+stdout = false
+stderr = true
+env = {}
+
+[profiles.firefox]
+inherits = "global"
+scroll_amount = 5
+scroll_delay = 1.5
+
+[profiles.firefox.scroll]
+chain = ["dotool"]
+
+[profiles.firefox.scroll.backends.dotool]
+type = "command"
+program = "dotool"
+args = []
+stdin = "wheel {scroll_amount}"
+stdout = false
+stderr = true
+env = {}
+
+[profiles.game-terminal]
+inherits = "global"
+scroll_amount = 1
+tts_enabled = false
+scroll_delay = 0.5
+
+[profiles.game-terminal.scroll]
+chain = ["ydotool"]
+
+[profiles.game-terminal.scroll.backends.ydotool]
+type = "command"
+program = "ydotool"
+args = ["mousemove", "--wheel", "--", "0", "{scroll_amount}"]
+stdout = false
+stderr = true
+env = {}
