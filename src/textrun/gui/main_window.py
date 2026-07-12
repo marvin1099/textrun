@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from textrun.config import Config, load_config, get_config_dirs, CONFIG_FILENAME
-from textrun.gui.region_selector import RegionSelector
+from textrun.gui.region_selector import QtRegionSelector, select_region
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +81,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.config = config or load_config()
         self._region: tuple[int, int, int, int] | None = None
-        self._selector: RegionSelector | None = None
+        self._selector: QtRegionSelector | None = None
         self._backend_widgets: dict[str, BackendOrderWidget] = {}
 
         self.setWindowTitle("textrun - Text Reader Config")
@@ -208,7 +208,13 @@ class MainWindow(QMainWindow):
             widget.set_backends(chain)
 
     def _select_region(self) -> None:
-        self._selector = RegionSelector()
+        # Try slurp on Wayland first (avoids compositor blur)
+        rect = select_region()
+        if rect is not None:
+            self._on_region_selected(rect)
+            return
+        # Fall back to Qt overlay
+        self._selector = QtRegionSelector()
         self._selector.region_selected.connect(self._on_region_selected)
         self._selector.cancelled.connect(self._on_region_cancelled)
         self.hide()
