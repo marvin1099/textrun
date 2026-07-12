@@ -25,9 +25,7 @@ def capture(config: dict[str, Any], context: dict[str, Any]) -> BackendResult:
     backends = config.get("backends", {})
 
     if not chain:
-        return BackendResult(
-            success=False, error="No screenshot backends configured"
-        )
+        return BackendResult(success=False, error="No screenshot backends configured")
 
     output_path = context.get("output_path", "/tmp/textrun/screenshot.png")
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)

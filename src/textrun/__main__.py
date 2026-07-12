@@ -25,9 +25,7 @@ def parse_region(value: str) -> tuple[int, int, int, int]:
     """Parse 'x,y,w,h' into a tuple of ints."""
     parts = value.split(",")
     if len(parts) != 4:
-        raise argparse.ArgumentTypeError(
-            f"Region must be x,y,w,h (got {value!r})"
-        )
+        raise argparse.ArgumentTypeError(f"Region must be x,y,w,h (got {value!r})")
     try:
         return int(parts[0]), int(parts[1]), int(parts[2]), int(parts[3])
     except ValueError:
@@ -45,18 +43,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
     parser.add_argument(
-        "-v", "--verbose",
+        "-v",
+        "--verbose",
         action="store_true",
         help="Enable debug logging",
     )
     parser.add_argument(
-        "-c", "--config",
+        "-c",
+        "--config",
         type=Path,
         default=None,
         help="Path to config file (default: ~/.config/textrun/config.toml)",
     )
     parser.add_argument(
-        "-p", "--profile",
+        "-p",
+        "--profile",
         default="global",
         help="Profile to use (default: global)",
     )
@@ -95,7 +96,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override max scroll attempts",
     )
     parser.add_argument(
-        "-o", "--output",
+        "-o",
+        "--output",
         type=Path,
         default=None,
         help="Save extracted text to file instead of stdout",

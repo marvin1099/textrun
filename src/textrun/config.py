@@ -81,6 +81,7 @@ def resolve_inheritance(
                 parent_name,
             )
         resolved[name] = merge_dicts(parent, profile)
+        resolved[name].pop("inherits", None)
 
     return resolved
 
@@ -143,7 +144,9 @@ class Config:
         if region:
             ctx["region"] = region
             # Format for grim: "x,y,WxH"
-            ctx["region_str"] = f"{region['x']},{region['y']} {region['width']}x{region['height']}"
+            ctx["region_str"] = (
+                f"{region['x']},{region['y']} {region['width']}x{region['height']}"
+            )
         ctx.update(overrides)
         return ctx
 
@@ -152,9 +155,7 @@ class Config:
         return ["global"] + list(self._data.get("profiles", {}).keys())
 
 
-def load_config(
-    user_config: Path | None = None, profile: str = "global"
-) -> Config:
+def load_config(user_config: Path | None = None, profile: str = "global") -> Config:
     """Load configuration: bundled defaults + user overrides + profile resolution."""
     bundled = get_bundled_default_path()
     if bundled.is_file():

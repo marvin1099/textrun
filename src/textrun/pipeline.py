@@ -6,7 +6,6 @@ import logging
 import shutil
 import time
 from pathlib import Path
-from typing import Any
 
 from textrun.backends import audio, ocr, screenshot, scroll, tts
 from textrun.config import Config
@@ -26,6 +25,7 @@ class Pipeline:
     def _inject_region_backend(self, ss_cfg: dict, ctx: dict) -> dict:
         """Inject grim-region backend at the front of the screenshot chain."""
         from copy import deepcopy
+
         ss_cfg = deepcopy(ss_cfg)
         region = ctx["region"]
         x, y, w, h = region["x"], region["y"], region["width"], region["height"]
@@ -96,9 +96,7 @@ class Pipeline:
             ocr_result = ocr.extract_text(ocr_cfg, ocr_ctx)
             if ocr_result.success and ocr_result.output:
                 frames.append(ocr_result.output)
-                logger.info(
-                    "OCR extracted %d chars", len(ocr_result.output)
-                )
+                logger.info("OCR extracted %d chars", len(ocr_result.output))
             else:
                 logger.warning("OCR failed or returned empty: %s", ocr_result.error)
 
@@ -126,8 +124,11 @@ class Pipeline:
             return ""
 
         final_text = stitch_text(frames)
-        logger.info("Stitched text: %d chars, %d lines",
-                     len(final_text), len(final_text.splitlines()))
+        logger.info(
+            "Stitched text: %d chars, %d lines",
+            len(final_text),
+            len(final_text.splitlines()),
+        )
 
         # 8. TTS
         if self.ctx.get("tts_enabled", True) and final_text.strip():

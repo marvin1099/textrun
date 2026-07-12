@@ -11,7 +11,6 @@ Features:
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
@@ -22,7 +21,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QListWidget,
-    QListWidgetItem,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -52,9 +50,7 @@ class BackendOrderWidget(QWidget):
         self.layout.addWidget(label)
 
         self.list_widget = QListWidget()
-        self.list_widget.setDragDropMode(
-            self.list_widget.DragDropMode.InternalMove
-        )
+        self.list_widget.setDragDropMode(self.list_widget.DragDropMode.InternalMove)
         self.list_widget.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.list_widget.setMovement(QListWidget.Movement.Snap)
         self.list_widget.setSelectionMode(
@@ -73,7 +69,9 @@ class BackendOrderWidget(QWidget):
             self.list_widget.addItem(name)
 
     def get_backends(self) -> list[str]:
-        return [self.list_widget.item(i).text() for i in range(self.list_widget.count())]
+        return [
+            self.list_widget.item(i).text() for i in range(self.list_widget.count())
+        ]
 
 
 class MainWindow(QMainWindow):
@@ -233,6 +231,36 @@ class MainWindow(QMainWindow):
     def _clear_region(self) -> None:
         self._region = None
         self.region_label.setText("No region set (full screen)")
+
+    def _add_profile(self) -> None:
+        from PySide6.QtWidgets import QInputDialog
+
+        name, ok = QInputDialog.getText(self, "New Profile", "Profile name:")
+        if not ok or not name.strip():
+            return
+        name = name.strip()
+        if name in self.config.list_profiles():
+            QMessageBox.warning(self, "Error", f"Profile '{name}' already exists")
+            return
+        self.config._data.setdefault("profiles", {})[name] = {"inherits": "global"}
+        self.profile_combo.addItem(name)
+        self.profile_combo.setCurrentText(name)
+
+    def _delete_profile(self) -> None:
+        name = self.profile_combo.currentText()
+        if name == "global":
+            QMessageBox.warning(self, "Error", "Cannot delete the global profile")
+            return
+        confirm = QMessageBox.question(
+            self,
+            "Delete Profile",
+            f"Delete profile '{name}'?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+        self.config._data.get("profiles", {}).pop(name, None)
+        self.profile_combo.removeItem(self.profile_combo.currentIndex())
 
     def _copy_command(self) -> None:
         profile = self.profile_combo.currentText()

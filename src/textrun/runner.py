@@ -79,6 +79,7 @@ class CommandBackend(Backend):
         env = None
         if env_cfg:
             import os
+
             env = {**os.environ, **env_cfg}
 
         try:
@@ -160,9 +161,7 @@ class LibraryBackend(Backend):
                 result = func(resolved_args)
 
             output = str(result) if result is not None else ""
-            return BackendResult(
-                success=True, output=output, backend_name=self.name
-            )
+            return BackendResult(success=True, output=output, backend_name=self.name)
         except Exception as exc:
             msg = f"Library call failed: {exc}"
             logger.error("[%s] %s", self.name, msg)
@@ -198,12 +197,16 @@ class AdapterBackend(Backend):
             logger.warning("[%s] %s", self.name, msg)
             return BackendResult(success=False, error=msg, backend_name=self.name)
 
-        logger.debug("[%s] Calling adapter %s.%s", self.name, module_name, function_name)
+        logger.debug(
+            "[%s] Calling adapter %s.%s", self.name, module_name, function_name
+        )
 
         try:
             output = func(context)
             return BackendResult(
-                success=True, output=str(output) if output else "", backend_name=self.name
+                success=True,
+                output=str(output) if output else "",
+                backend_name=self.name,
             )
         except Exception as exc:
             msg = f"Adapter call failed: {exc}"

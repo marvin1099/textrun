@@ -65,9 +65,7 @@ class RegionSelector(QWidget):
 
         if not self._rect.isNull():
             # Clear the selected area so the user sees through it
-            painter.setCompositionMode(
-                QPainter.CompositionMode.CompositionMode_Clear
-            )
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
             painter.fillRect(self._rect, Qt.GlobalColor.transparent)
             painter.setCompositionMode(
                 QPainter.CompositionMode.CompositionMode_SourceOver
@@ -94,7 +92,9 @@ class RegionSelector(QWidget):
             font = QFont("sans-serif", 14)
             painter.setFont(font)
             painter.drawText(
-                self.rect(), Qt.AlignmentFlag.AlignCenter, "Click and drag to select region\nEscape to cancel"
+                self.rect(),
+                Qt.AlignmentFlag.AlignCenter,
+                "Click and drag to select region\nEscape to cancel",
             )
 
         painter.end()
@@ -123,7 +123,9 @@ class RegionSelector(QWidget):
                 # Convert to screen coordinates relative to this widget's geometry
                 screen_x = self._rect.x() + self.geometry().x()
                 screen_y = self._rect.y() + self.geometry().y()
-                result = QRect(screen_x, screen_y, self._rect.width(), self._rect.height())
+                result = QRect(
+                    screen_x, screen_y, self._rect.width(), self._rect.height()
+                )
                 self.hide()
                 self.region_selected.emit(result)
             else:

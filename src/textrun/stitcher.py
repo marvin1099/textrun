@@ -11,8 +11,8 @@ logger = logging.getLogger(__name__)
 def deduplicate_lines(existing: list[str], new_lines: list[str]) -> list[str]:
     """Merge new OCR lines into existing lines, removing duplicates.
 
-    Uses SequenceMatcher to find overlapping content between
-    the tail of existing lines and the head of new lines.
+    Finds overlapping content between the tail of existing lines
+    and the head of new lines, then appends only the non-overlapping part.
 
     Args:
         existing: Lines collected so far.
@@ -32,45 +32,37 @@ def deduplicate_lines(existing: list[str], new_lines: list[str]) -> list[str]:
         logger.debug("Found %d overlapping lines", overlap)
         return existing + new_lines[overlap:]
 
-    if existing and new_lines:
-        last_existing = existing[-1]
-        first_new = new_lines[0]
-        ratio = SequenceMatcher(None, last_existing, first_new).ratio()
-        if ratio > 0.8:
-            logger.debug(
-                "First new line (%.2f%% match) similar to last existing, skipping",
-                ratio * 100,
-            )
-            return existing + new_lines[1:]
-
     return existing + new_lines
 
 
-def find_overlap(lines_a: list[str], lines_b: list[str], min_match: float = 0.6) -> int:
+def _lines_match(a: str, b: str, threshold: float = 0.9) -> bool:
+    """Check if two lines are close enough to be considered the same."""
+    a_s, b_s = a.strip(), b.strip()
+    if a_s == b_s:
+        return True
+    if not a_s or not b_s:
+        return False
+    return SequenceMatcher(None, a_s, b_s).ratio() > threshold
+
+
+def find_overlap(lines_a: list[str], lines_b: list[str], min_match: float = 0.9) -> int:
     """Find how many lines from the end of lines_a overlap with the start of lines_b.
 
-    Returns the number of lines in lines_b that are duplicates of lines_a's tail.
+    Checks from largest possible overlap downward and returns the first
+    (largest) overlap where all paired lines match.
     """
     if not lines_a or not lines_b:
         return 0
 
     max_check = min(len(lines_a), len(lines_b))
-    best_overlap = 0
 
-    for i in range(1, max_check + 1):
+    for i in range(max_check, 0, -1):
         a_tail = lines_a[-i:]
         b_head = lines_b[:i]
+        if all(_lines_match(a, b, min_match) for a, b in zip(a_tail, b_head)):
+            return i
 
-        matches = 0
-        for a_line, b_line in zip(a_tail, b_head):
-            ratio = SequenceMatcher(None, a_line.strip(), b_line.strip()).ratio()
-            if ratio > min_match:
-                matches += 1
-
-        if matches == i and i > best_overlap:
-            best_overlap = i
-
-    return best_overlap
+    return 0
 
 
 def stitch_text(frames: list[str]) -> str:
