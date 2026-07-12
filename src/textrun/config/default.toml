@@ -198,6 +198,62 @@ stdout = false
 stderr = true
 env = {}
 
+[profiles.x11]
+inherits = "global"
+
+[profiles.x11.screenshot]
+chain = ["spectacle", "pyscreenshot", "grim"]
+
+[profiles.x11.scroll]
+chain = ["xdotool", "pyautogui", "dotool", "ydotool"]
+
+[profiles.x11.scroll.backends.xdotool]
+type = "command"
+program = "xdotool"
+args = ["key", "--repeat", "{scroll_amount}", "Down"]
+stdout = false
+stderr = true
+env = {}
+
+[profiles.x11.scroll.backends.pyautogui]
+type = "adapter"
+adapter = "textrun.adapters"
+function = "pyautogui_scroll"
+
+[profiles.x11.scroll.backends.dotool]
+type = "command"
+program = "dotool"
+args = []
+stdin = "wheel {scroll_amount}"
+stdout = false
+stderr = true
+env = {}
+
+[profiles.x11.scroll.backends.ydotool]
+type = "command"
+program = "ydotool"
+args = ["mousemove", "--wheel", "--", "0", "{scroll_amount}"]
+stdout = false
+stderr = true
+env = {}
+
+[profiles.mac-win]
+inherits = "global"
+
+[profiles.mac-win.screenshot]
+chain = ["pyscreenshot"]
+
+[profiles.mac-win.scroll]
+chain = ["pyautogui"]
+
+[profiles.mac-win.scroll.backends.pyautogui]
+type = "adapter"
+adapter = "textrun.adapters"
+function = "pyautogui_scroll"
+
+[profiles.mac-win.tts]
+chain = ["pyttsx3", "espeak-ng"]
+
 [profiles.firefox]
 inherits = "global"
 scroll_amount = 5

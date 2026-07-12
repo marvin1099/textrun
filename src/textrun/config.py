@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import sys
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -19,9 +20,13 @@ BUNDLED_DEFAULTS = "default.toml"
 
 
 def detect_profile() -> str:
-    """Detect the appropriate profile based on the session type."""
+    """Detect the appropriate profile based on the session type and platform."""
+    if sys.platform == "darwin" or sys.platform == "win32":
+        return "mac-win"
     if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland":
         return "wayland"
+    if os.environ.get("XDG_SESSION_TYPE", "").lower() == "x11":
+        return "x11"
     return "global"
 
 

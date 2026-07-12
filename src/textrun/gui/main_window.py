@@ -259,7 +259,8 @@ class MainWindow(QMainWindow):
         if name in self.config.list_profiles():
             QMessageBox.warning(self, "Error", f"Profile '{name}' already exists")
             return
-        self.config._data.setdefault("profiles", {})[name] = {"inherits": "global"}
+        parent = self.profile_combo.currentText() or "global"
+        self.config._data.setdefault("profiles", {})[name] = {"inherits": parent}
         self.profile_combo.addItem(name)
         self.profile_combo.setCurrentText(name)
 
