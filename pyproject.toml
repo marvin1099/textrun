@@ -21,8 +21,23 @@ ocr-rapid = ["rapidocr-onnxruntime"]
 scroll-pyautogui = ["pyautogui>=0.9"]
 tts-pyttsx3 = ["pyttsx3>=2.90"]
 screenshots-pyscreenshot = ["pyscreenshot>=3.0"]
-linux = [
+gui = ["PySide6>=6.5"]
+
+# Platform bundles
+wayland = [
     "pytesseract>=0.3.10",
+    "rapidocr-onnxruntime",
+    "pyscreenshot>=3.0",
+]
+x11 = [
+    "pytesseract>=0.3.10",
+    "rapidocr-onnxruntime",
+    "pyautogui>=0.9",
+]
+mac-win = [
+    "pytesseract>=0.3.10",
+    "rapidocr-onnxruntime",
+    "pyttsx3>=2.90",
 ]
 all = [
     "pytesseract>=0.3.10",
@@ -30,8 +45,8 @@ all = [
     "pyautogui>=0.9",
     "pyttsx3>=2.90",
     "pyscreenshot>=3.0",
+    "PySide6>=6.5",
 ]
-gui = ["PySide6>=6.5"]
 
 [project.scripts]
 textrun = "textrun.__main__:main"

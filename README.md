@@ -24,11 +24,13 @@ Captures screen content via screenshots, extracts text with OCR, and reads it al
 [uv](https://docs.astral.sh/uv/) is the fastest way to install Python tools.
 
 ```bash
-# Install textrun as a standalone tool
-uv tool install textrun
+# Install textrun for your platform
+uv tool install "textrun[wayland]"    # Wayland (Sway, Hyprland, GNOME, KDE)
+uv tool install "textrun[x11]"        # X11
+uv tool install "textrun[mac-win]"    # Windows / macOS
 
-# With GUI support
-uv tool install "textrun[gui]"
+# With GUI
+uv tool install "textrun[wayland,gui]"
 ```
 
 ### Alternative: pipx
@@ -36,21 +38,18 @@ uv tool install "textrun[gui]"
 [pipx](https://pypa.github.io/pipx/) installs Python CLI tools in isolated environments.
 
 ```bash
-
-# Install textrun
-pipx install textrun
-
-# With GUI support
-pipx install "textrun[gui]"
+# Install textrun for your platform
+pipx install "textrun[wayland]"
+pipx install "textrun[x11]"
+pipx install "textrun[mac-win]"
 ```
 
 ### Last resort: pip
 
 ```bash
-pip install --user textrun
-
-# With GUI support
-pip install --user "textrun[gui]"
+pip install --user "textrun[wayland]"
+pip install --user "textrun[x11]"
+pip install --user "textrun[mac-win]"
 ```
 
 Make sure `~/.local/bin` is in your `PATH`.
@@ -285,28 +284,24 @@ Features:
 
 ## Optional dependencies
 
+Platform bundles include everything needed for that platform:
+
 ```bash
-# OCR
-uv pip install pytesseract          # + tesseract-ocr system package
-uv pip install rapidocr-onnxruntime
-
-# Scroll
-uv pip install pyautogui            # X11 only
-
-# TTS
-uv pip install pyttsx3              # cross-platform system TTS
-
-# Screenshots
-uv pip install pyscreenshot         # Wayland portal support
-
-# GUI
-uv pip install PySide6              # LGPL v3
+uv pip install "textrun[wayland]"     # OCR + screenshots for Wayland
+uv pip install "textrun[x11]"         # OCR + pyautogui for X11
+uv pip install "textrun[mac-win]"     # OCR + pyttsx3 for Windows/macOS
+uv pip install "textrun[gui]"         # PySide6 GUI
+uv pip install "textrun[all]"         # Everything
 ```
 
-Or install all extras:
+Or install individual extras:
 
 ```bash
-uv tool install "textrun[all,gui]"
+uv pip install "textrun[ocr-tesseract]"     # Tesseract OCR
+uv pip install "textrun[ocr-rapid]"         # RapidOCR
+uv pip install "textrun[scroll-pyautogui]"  # pyautogui scroll
+uv pip install "textrun[tts-pyttsx3]"       # pyttsx3 TTS
+uv pip install "textrun[screenshots-pyscreenshot]"  # pyscreenshot
 ```
 
 ## License
