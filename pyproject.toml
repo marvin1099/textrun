@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "textrun"
+version = "0.1.0"
+description = "Generalized Wayland-compatible text reader with OCR and TTS"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "toml>=0.10",
+    "Pillow>=11.0",
+    "imagehash>=4.3",
+    "playsound3>=3.0",
+]
+
+[project.optional-dependencies]
+ocr-tesseract = ["pytesseract>=0.3.10"]
+ocr-rapid = ["rapidocr-onnxruntime"]
+scroll-pyautogui = ["pyautogui>=0.9"]
+tts-pyttsx3 = ["pyttsx3>=2.90"]
+screenshots-pyscreenshot = ["pyscreenshot>=3.0"]
+linux = [
+    "pytesseract>=0.3.10",
+]
+all = [
+    "pytesseract>=0.3.10",
+    "rapidocr-onnxruntime",
+    "pyautogui>=0.9",
+    "pyttsx3>=2.90",
+    "pyscreenshot>=3.0",
+]
+
+[project.scripts]
+textrun = "textrun.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
