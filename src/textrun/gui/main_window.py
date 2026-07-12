@@ -1,0 +1,295 @@
+"""Main GUI window for textrun.
+
+Features:
+- Profile management (add, delete, select)
+- Backend chain reordering (drag-drop)
+- Region selection via overlay
+- Copy start command to clipboard
+- Settings overrides per profile
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from textrun.config import Config, load_config, get_config_dirs, CONFIG_FILENAME
+from textrun.gui.region_selector import RegionSelector
+
+logger = logging.getLogger(__name__)
+
+
+class BackendOrderWidget(QWidget):
+    """Widget for reordering backends in a chain via drag-drop list."""
+
+    def __init__(self, section_name: str, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.section_name = section_name
+        self.layout = QVBoxLayout(self)
+        self.layout.setContentsMargins(0, 0, 0, 0)
+
+        label = QLabel(f"{section_name} backend order:")
+        label.setStyleSheet("font-weight: bold;")
+        self.layout.addWidget(label)
+
+        self.list_widget = QListWidget()
+        self.list_widget.setDragDropMode(
+            self.list_widget.DragDropMode.InternalMove
+        )
+        self.list_widget.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.list_widget.setMovement(QListWidget.Movement.Snap)
+        self.list_widget.setSelectionMode(
+            self.list_widget.SelectionMode.SingleSelection
+        )
+        self.list_widget.setFixedHeight(120)
+        self.layout.addWidget(self.list_widget)
+
+        hint = QLabel("Drag to reorder. First = primary, last = fallback.")
+        hint.setStyleSheet("color: #888; font-size: 11px;")
+        self.layout.addWidget(hint)
+
+    def set_backends(self, chain: list[str]) -> None:
+        self.list_widget.clear()
+        for name in chain:
+            self.list_widget.addItem(name)
+
+    def get_backends(self) -> list[str]:
+        return [self.list_widget.item(i).text() for i in range(self.list_widget.count())]
+
+
+class MainWindow(QMainWindow):
+    """Main textrun GUI window."""
+
+    def __init__(self, config: Config | None = None):
+        super().__init__()
+        self.config = config or load_config()
+        self._region: tuple[int, int, int, int] | None = None
+        self._selector: RegionSelector | None = None
+        self._backend_widgets: dict[str, BackendOrderWidget] = {}
+
+        self.setWindowTitle("textrun - Text Reader Config")
+        self.setMinimumSize(600, 550)
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        main_layout = QVBoxLayout(central)
+
+        # --- Profile selection ---
+        profile_group = QGroupBox("Profile")
+        profile_layout = QHBoxLayout(profile_group)
+
+        self.profile_combo = QComboBox()
+        self._populate_profiles()
+        self.profile_combo.currentTextChanged.connect(self._on_profile_changed)
+        profile_layout.addWidget(self.profile_combo, 1)
+
+        btn_add = QPushButton("+ New")
+        btn_add.setFixedWidth(70)
+        btn_add.clicked.connect(self._add_profile)
+        profile_layout.addWidget(btn_add)
+
+        btn_delete = QPushButton("Delete")
+        btn_delete.setFixedWidth(70)
+        btn_delete.clicked.connect(self._delete_profile)
+        profile_layout.addWidget(btn_delete)
+
+        main_layout.addWidget(profile_group)
+
+        # --- Region selector ---
+        region_group = QGroupBox("Region")
+        region_layout = QHBoxLayout(region_group)
+
+        self.region_label = QLabel("No region set (full screen)")
+        region_layout.addWidget(self.region_label, 1)
+
+        btn_select = QPushButton("Select Region...")
+        btn_select.clicked.connect(self._select_region)
+        region_layout.addWidget(btn_select)
+
+        btn_clear = QPushButton("Clear")
+        btn_clear.setFixedWidth(60)
+        btn_clear.clicked.connect(self._clear_region)
+        region_layout.addWidget(btn_clear)
+
+        main_layout.addWidget(region_group)
+
+        # --- Settings overrides ---
+        settings_group = QGroupBox("Settings Override")
+        settings_layout = QHBoxLayout(settings_group)
+
+        settings_layout.addWidget(QLabel("Scroll amount:"))
+        self.scroll_spin = QSpinBox()
+        self.scroll_spin.setRange(1, 50)
+        self.scroll_spin.setValue(self.config.get("scroll_amount", 3))
+        settings_layout.addWidget(self.scroll_spin)
+
+        settings_layout.addWidget(QLabel("Scroll delay (s):"))
+        self.delay_spin = QSpinBox()
+        self.delay_spin.setRange(0, 30)
+        self.delay_spin.setSuffix("s")
+        self.delay_spin.setValue(int(self.config.get("scroll_delay", 1.0)))
+        settings_layout.addWidget(self.delay_spin)
+
+        settings_layout.addWidget(QLabel("Max scrolls:"))
+        self.max_spin = QSpinBox()
+        self.max_spin.setRange(1, 500)
+        self.max_spin.setValue(self.config.get("max_scroll_attempts", 50))
+        settings_layout.addWidget(self.max_spin)
+
+        main_layout.addWidget(settings_group)
+
+        # --- Backend ordering (scrollable) ---
+        backends_container = QWidget()
+        backends_layout = QVBoxLayout(backends_container)
+        backends_layout.setContentsMargins(0, 0, 0, 0)
+
+        for section in ["screenshot", "scroll", "ocr", "tts", "audio"]:
+            widget = BackendOrderWidget(section)
+            chain = self.config.get_chain(section)
+            widget.set_backends(chain)
+            self._backend_widgets[section] = widget
+            backends_layout.addWidget(widget)
+
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setWidget(backends_container)
+        scroll_area.setFixedHeight(280)
+        main_layout.addWidget(scroll_area)
+
+        # --- Bottom buttons ---
+        bottom_layout = QHBoxLayout()
+
+        btn_copy = QPushButton("Copy Start Command")
+        btn_copy.clicked.connect(self._copy_command)
+        bottom_layout.addWidget(btn_copy)
+
+        bottom_layout.addStretch()
+
+        btn_apply = QPushButton("Save Config")
+        btn_apply.clicked.connect(self._save_config)
+        bottom_layout.addWidget(btn_apply)
+
+        btn_close = QPushButton("Close")
+        btn_close.clicked.connect(self.close)
+        bottom_layout.addWidget(btn_close)
+
+        main_layout.addLayout(bottom_layout)
+
+    def _populate_profiles(self) -> None:
+        self.profile_combo.clear()
+        for p in self.config.list_profiles():
+            self.profile_combo.addItem(p)
+
+    def _on_profile_changed(self, name: str) -> None:
+        # Reload config for this profile
+        self.config = load_config(profile=name)
+        self.scroll_spin.setValue(self.config.get("scroll_amount", 3))
+        self.delay_spin.setValue(int(self.config.get("scroll_delay", 1.0)))
+        self.max_spin.setValue(self.config.get("max_scroll_attempts", 50))
+        for section, widget in self._backend_widgets.items():
+            chain = self.config.get_chain(section)
+            widget.set_backends(chain)
+
+    def _select_region(self) -> None:
+        self._selector = RegionSelector()
+        self._selector.region_selected.connect(self._on_region_selected)
+        self._selector.cancelled.connect(self._on_region_cancelled)
+        self.hide()
+        self._selector.start()
+
+    def _on_region_selected(self, rect) -> None:
+        self._region = (rect.x(), rect.y(), rect.width(), rect.height())
+        self.region_label.setText(
+            f"Region: x={rect.x()} y={rect.y()} w={rect.width()} h={rect.height()}"
+        )
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _on_region_cancelled(self) -> None:
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _clear_region(self) -> None:
+        self._region = None
+        self.region_label.setText("No region set (full screen)")
+
+    def _copy_command(self) -> None:
+        profile = self.profile_combo.currentText()
+        cmd = f"textrun -p {profile}"
+        if self._region:
+            x, y, w, h = self._region
+            cmd += f" --region {x},{y},{w},{h}"
+        clipboard = QGuiApplication.clipboard()
+        clipboard.setText(cmd)
+        self.statusBar().showMessage(f"Copied: {cmd}", 3000)
+
+    def _save_config(self) -> None:
+        config_dirs = get_config_dirs()
+        if not config_dirs:
+            QMessageBox.warning(self, "Error", "Cannot determine config directory")
+            return
+
+        target_dir = config_dirs[0]
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target_file = target_dir / CONFIG_FILENAME
+
+        try:
+            import toml
+
+            data = {}
+            if target_file.exists():
+                data = toml.load(target_file)
+
+            profile = self.profile_combo.currentText()
+            if profile not in data:
+                data[profile] = {}
+
+            data[profile]["scroll_amount"] = self.scroll_spin.value()
+            data[profile]["scroll_delay"] = self.delay_spin.value()
+            data[profile]["max_scroll_attempts"] = self.max_spin.value()
+
+            if self._region:
+                x, y, w, h = self._region
+                data[profile]["region"] = {"x": x, "y": y, "width": w, "height": h}
+
+            for section, widget in self._backend_widgets.items():
+                chain = widget.get_backends()
+                if section not in data[profile]:
+                    data[profile][section] = {}
+                data[profile][section]["chain"] = chain
+
+            with open(target_file, "w") as f:
+                toml.dump(data, f)
+
+            self.statusBar().showMessage(f"Saved to {target_file}", 3000)
+        except Exception as exc:
+            QMessageBox.critical(self, "Error", f"Failed to save: {exc}")
+
+
+def run_gui(config: Config | None = None) -> None:
+    """Launch the textrun GUI."""
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(config)
+    window.show()
+    app.exec()

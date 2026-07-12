@@ -31,6 +31,7 @@ all = [
     "pyttsx3>=2.90",
     "pyscreenshot>=3.0",
 ]
+gui = ["PySide6>=6.5"]
 
 [project.scripts]
 textrun = "textrun.__main__:main"

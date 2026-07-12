@@ -68,12 +68,17 @@ def playsound3_play(context: dict[str, Any]) -> str:
 
 
 def pyscreenshot_capture(context: dict[str, Any]) -> str:
-    """Capture a screenshot using pyscreenshot."""
+    """Capture a screenshot using pyscreenshot. Supports region if set in context."""
     output_path = context.get("output_path", "/tmp/textrun/screenshot.png")
+    region = context.get("region")
 
     import pyscreenshot as ImageGrab
 
-    img = ImageGrab.grab()
+    if region:
+        x, y, w, h = region["x"], region["y"], region["width"], region["height"]
+        img = ImageGrab.grab(bbox=(x, y, x + w, y + h))
+    else:
+        img = ImageGrab.grab()
     img.save(output_path)
     return output_path
 

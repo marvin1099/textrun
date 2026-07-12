@@ -138,6 +138,12 @@ class Config:
             "diff_threshold": self.get("diff_threshold", 5),
             "output_dir": self.get("output_dir", "/tmp/textrun"),
         }
+        # Include region from profile config if set
+        region = self.get("region")
+        if region:
+            ctx["region"] = region
+            # Format for grim: "x,y,WxH"
+            ctx["region_str"] = f"{region['x']},{region['y']} {region['width']}x{region['height']}"
         ctx.update(overrides)
         return ctx
 

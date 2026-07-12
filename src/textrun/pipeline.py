@@ -23,6 +23,30 @@ class Pipeline:
         self.config = config
         self.ctx = config.build_context()
 
+    def _inject_region_backend(self, ss_cfg: dict, ctx: dict) -> dict:
+        """Inject grim-region backend at the front of the screenshot chain."""
+        from copy import deepcopy
+        ss_cfg = deepcopy(ss_cfg)
+        region = ctx["region"]
+        x, y, w, h = region["x"], region["y"], region["width"], region["height"]
+        grim_region_cfg = {
+            "type": "command",
+            "program": "grim",
+            "args": ["-g", f"{x},{y} {w}x{h}", "{output_path}"],
+            "stdout": False,
+            "stderr": True,
+            "env": {},
+        }
+        chain = ss_cfg.get("chain", [])
+        backends = ss_cfg.get("backends", {})
+        if "grim" in chain:
+            chain.remove("grim")
+        chain.insert(0, "grim-region")
+        backends["grim-region"] = grim_region_cfg
+        ss_cfg["chain"] = chain
+        ss_cfg["backends"] = backends
+        return ss_cfg
+
     def run(self) -> str:
         """Execute the full pipeline. Returns the extracted text."""
         output_dir = Path(self.ctx["output_dir"])
@@ -50,6 +74,9 @@ class Pipeline:
 
             # 1. Capture screenshot
             ss_cfg = self.config.get_section("screenshot")
+            # If region is set, inject grim-region backend into chain
+            if ctx.get("region") and "grim-region" not in ss_cfg.get("backends", {}):
+                ss_cfg = self._inject_region_backend(ss_cfg, ctx)
             result = screenshot.capture(ss_cfg, ctx)
             if not result.success:
                 logger.error("Screenshot failed: %s", result.error)
