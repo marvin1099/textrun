@@ -7,7 +7,7 @@ name = "textrun"
 version = "0.1.0"
 description = "Generalized Wayland-compatible text reader with OCR and TTS"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "AGPL-3.0-only"
 dependencies = [
     "toml>=0.10",
     "Pillow>=11.0",

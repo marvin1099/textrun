@@ -237,9 +237,6 @@ class MainWindow(QMainWindow):
     def _copy_command(self) -> None:
         profile = self.profile_combo.currentText()
         cmd = f"textrun -p {profile}"
-        if self._region:
-            x, y, w, h = self._region
-            cmd += f" --region {x},{y},{w},{h}"
         clipboard = QGuiApplication.clipboard()
         clipboard.setText(cmd)
         self.statusBar().showMessage(f"Copied: {cmd}", 3000)

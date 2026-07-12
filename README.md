@@ -3,6 +3,8 @@
 Generalized Wayland-compatible text reader with OCR and TTS.
 Captures screen content via screenshots, extracts text with OCR, and reads it aloud.
 
+**Repository:** [Codeberg](https://codeberg.org/marvin1099/textrun-ocr-reader) (main) · [GitHub](https://github.com/marvin1099/textrun-ocr-reader) (mirror)
+
 ## Features
 
 - **OCR from screen** — capture any region or full screen, extract text
@@ -22,9 +24,6 @@ Captures screen content via screenshots, extracts text with OCR, and reads it al
 [uv](https://docs.astral.sh/uv/) is the fastest way to install Python tools.
 
 ```bash
-# Install uv if you don't have it
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
 # Install textrun as a standalone tool
 uv tool install textrun
 
@@ -37,8 +36,6 @@ uv tool install "textrun[gui]"
 [pipx](https://pypa.github.io/pipx/) installs Python CLI tools in isolated environments.
 
 ```bash
-# Install pipx if you don't have it
-pip install pipx
 
 # Install textrun
 pipx install textrun
@@ -314,4 +311,4 @@ pip install "textrun[all,gui]"
 
 ## License
 
-MIT
+[AGPL-3.0](LICENSE)
