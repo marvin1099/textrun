@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from textrun.config import Config, load_config, get_config_dirs, CONFIG_FILENAME
+from textrun.config import Config, load_config, get_config_dir, CONFIG_FILENAME
 from textrun.gui.region_selector import QtRegionSelector, select_region
 
 logger = logging.getLogger(__name__)
@@ -276,12 +276,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Copied: {cmd}", 3000)
 
     def _save_config(self) -> None:
-        config_dirs = get_config_dirs()
-        if not config_dirs:
-            QMessageBox.warning(self, "Error", "Cannot determine config directory")
-            return
-
-        target_dir = config_dirs[0]
+        target_dir = get_config_dir()
         target_dir.mkdir(parents=True, exist_ok=True)
         target_file = target_dir / CONFIG_FILENAME
 

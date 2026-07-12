@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -17,28 +18,21 @@ CONFIG_FILENAME = "config.toml"
 BUNDLED_DEFAULTS = "default.toml"
 
 
-def get_config_dirs() -> list[Path]:
-    """Return possible config directories in priority order."""
-    dirs = []
+def get_config_dir() -> Path:
+    """Return the XDG config directory for textrun."""
     xdg = os.environ.get("XDG_CONFIG_HOME")
     if xdg:
-        dirs.append(Path(xdg) / CONFIG_APP_DIR)
-    home = Path.home()
-    dirs.append(home / ".config" / CONFIG_APP_DIR)
-    return dirs
+        return Path(xdg) / CONFIG_APP_DIR
+    return Path.home() / ".config" / CONFIG_APP_DIR
 
 
-def find_config_file() -> Path | None:
-    """Find the user config file."""
-    for d in get_config_dirs():
-        p = d / CONFIG_FILENAME
-        if p.is_file():
-            return p
-    return None
+def get_config_file() -> Path:
+    """Return the path to the user config file."""
+    return get_config_dir() / CONFIG_FILENAME
 
 
 def get_bundled_default_path() -> Path:
-    """Return path to the bundled default.toml."""
+    """Return path to the bundled default.toml (inside the package)."""
     return Path(__file__).parent / "config" / BUNDLED_DEFAULTS
 
 
@@ -143,7 +137,6 @@ class Config:
         region = self.get("region")
         if region:
             ctx["region"] = region
-            # Format for grim: "x,y,WxH"
             ctx["region_str"] = (
                 f"{region['x']},{region['y']} {region['width']}x{region['height']}"
             )
@@ -156,21 +149,29 @@ class Config:
 
 
 def load_config(user_config: Path | None = None, profile: str = "global") -> Config:
-    """Load configuration: bundled defaults + user overrides + profile resolution."""
-    bundled = get_bundled_default_path()
-    if bundled.is_file():
-        data = load_toml(bundled)
-    else:
-        data = {}
-        logger.warning("No bundled default.toml found at %s", bundled)
+    """Load configuration.
 
+    If the user config file does not exist at $XDG_CONFIG_HOME/textrun/config.toml,
+    it is created from the bundled defaults. The config is then loaded from that file.
+    """
     if user_config and user_config.is_file():
-        user_data = load_toml(user_config)
-        data = merge_dicts(data, user_data)
+        config_path = user_config
     else:
-        found = find_config_file()
-        if found:
-            user_data = load_toml(found)
-            data = merge_dicts(data, user_data)
+        config_path = get_config_file()
+        if not config_path.is_file():
+            # Create config directory and copy bundled defaults
+            bundled = get_bundled_default_path()
+            if bundled.is_file():
+                config_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(bundled, config_path)
+                logger.info("Created default config at %s", config_path)
+            else:
+                logger.warning(
+                    "No bundled defaults found at %s, using empty config", bundled
+                )
+                config_path.parent.mkdir(parents=True, exist_ok=True)
+                config_path.write_text("# textrun config\n[global]\n")
+                logger.info("Created empty config at %s", config_path)
 
+    data = load_toml(config_path)
     return Config(data, profile=profile)
