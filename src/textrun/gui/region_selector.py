@@ -2,7 +2,7 @@
 
 On X11: uses Qt transparent overlay.
 On Wayland: uses slurp (Wayland-native, avoids compositor blur).
-Falls back to Qt overlay if slurp is not available.
+Fallback: screenshots the screen, shows it fullscreen with overlay for selection.
 """
 
 from __future__ import annotations
@@ -11,9 +11,11 @@ import logging
 import os
 import shutil
 import subprocess
+import tempfile
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QRect, Signal
-from PySide6.QtGui import QFont, QColor, QPainter, QPen
+from PySide6.QtGui import QFont, QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
 logger = logging.getLogger(__name__)
@@ -47,16 +49,55 @@ def select_region_slurp() -> QRect | None:
         return None
 
 
+def _take_screenshot() -> QPixmap | None:
+    """Take a screenshot using available tools. Returns QPixmap or None."""
+    screen = QApplication.primaryScreen()
+    if screen is None:
+        return None
+
+    # Try pyscreenshot first
+    try:
+        import pyscreenshot as ImageGrab
+
+        img = ImageGrab.grab()
+        data = img.tobytes("raw", "RGB")
+        qimg = QImage(
+            data, img.width, img.height, 3 * img.width, QImage.Format.Format_RGB888
+        )
+        return QPixmap.fromImage(qimg)
+    except ImportError:
+        pass
+
+    # Try grim (Wayland wlroots)
+    if shutil.which("grim"):
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+                tmp = f.name
+            result = subprocess.run(["grim", tmp], capture_output=True, timeout=5)
+            if result.returncode == 0:
+                pixmap = QPixmap(tmp)
+                Path(tmp).unlink(missing_ok=True)
+                if not pixmap.isNull():
+                    return pixmap
+        except Exception:
+            pass
+
+    # Fall back to Qt screen grab
+    pixmap = screen.grabWindow(0)
+    if not pixmap.isNull():
+        return pixmap
+    return None
+
+
 def select_region(config_region: dict | None = None) -> QRect | None:
-    """Select a region: use config if set, then slurp on Wayland, then Qt overlay.
+    """Select a region: use config if set, then slurp on Wayland.
 
     Args:
         config_region: Region dict from profile config with x, y, width, height.
 
     Returns:
-        QRect with the selected region, or None if cancelled.
+        QRect with the selected region, or None to use Qt overlay.
     """
-    # 1. Use config region if set
     if config_region:
         return QRect(
             config_region["x"],
@@ -65,19 +106,22 @@ def select_region(config_region: dict | None = None) -> QRect | None:
             config_region["height"],
         )
 
-    # 2. On Wayland, try slurp first (avoids compositor blur)
     if is_wayland():
         rect = select_region_slurp()
         if rect is not None:
             return rect
-        logger.info("slurp not available, falling back to Qt overlay")
+        logger.info("slurp not available, falling back to screenshot overlay")
 
-    # 3. Fall back to Qt overlay
-    return None  # Caller should use Qt overlay
+    return None
 
 
 class QtRegionSelector(QWidget):
-    """Fullscreen transparent overlay for selecting a screen region."""
+    """Fullscreen overlay for selecting a screen region.
+
+    Screenshots the screen first, then displays it fullscreen with a
+    semi-transparent overlay. This avoids compositor blur issues on Wayland
+    while still providing visual context for selection.
+    """
 
     region_selected = Signal(QRect)
     cancelled = Signal()
@@ -95,16 +139,22 @@ class QtRegionSelector(QWidget):
         self._end = None
         self._selecting = False
         self._rect = QRect()
+        self._screenshot: QPixmap | None = None
 
     def start(self) -> None:
         screen = QApplication.primaryScreen()
         if screen is None:
             return
-        self.setGeometry(screen.geometry())
+        geo = screen.geometry()
+        self.setGeometry(geo)
         self._start = None
         self._end = None
         self._selecting = False
         self._rect = QRect()
+
+        # Screenshot the screen for background context
+        self._screenshot = _take_screenshot()
+
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.showFullScreen()
         self.raise_()
@@ -112,18 +162,46 @@ class QtRegionSelector(QWidget):
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
+
+        if self._screenshot is not None and not self._screenshot.isNull():
+            # Draw screenshot as background
+            painter.drawPixmap(
+                0,
+                0,
+                self._screenshot.width(),
+                self._screenshot.height(),
+                self._screenshot,
+            )
+
+        # Semi-transparent dark overlay (~80% transparent)
         painter.fillRect(self.rect(), QColor(0, 0, 0, 51))
 
         if not self._rect.isNull():
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
-            painter.fillRect(self._rect, Qt.GlobalColor.transparent)
-            painter.setCompositionMode(
-                QPainter.CompositionMode.CompositionMode_SourceOver
-            )
+            # Show screenshot clearly in selected area
+            if self._screenshot is not None and not self._screenshot.isNull():
+                painter.setClipRect(self._rect)
+                painter.drawPixmap(
+                    0,
+                    0,
+                    self._screenshot.width(),
+                    self._screenshot.height(),
+                    self._screenshot,
+                )
+                painter.setClipping(False)
+            else:
+                painter.setCompositionMode(
+                    QPainter.CompositionMode.CompositionMode_Clear
+                )
+                painter.fillRect(self._rect, Qt.GlobalColor.transparent)
+                painter.setCompositionMode(
+                    QPainter.CompositionMode.CompositionMode_SourceOver
+                )
 
+            # Cyan border
             painter.setPen(QPen(QColor(0, 200, 255), 2, Qt.PenStyle.SolidLine))
             painter.drawRect(self._rect)
 
+            # Dimension label
             font = QFont("monospace", 11)
             painter.setFont(font)
             painter.setPen(QColor(255, 255, 255))

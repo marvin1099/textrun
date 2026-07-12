@@ -54,3 +54,6 @@ textrun = "textrun.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+textrun = ["config/*.toml", "config/**/*.toml"]

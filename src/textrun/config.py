@@ -39,7 +39,7 @@ def find_config_file() -> Path | None:
 
 def get_bundled_default_path() -> Path:
     """Return path to the bundled default.toml."""
-    return Path(__file__).parent.parent.parent / "config" / BUNDLED_DEFAULTS
+    return Path(__file__).parent / "config" / BUNDLED_DEFAULTS
 
 
 def load_toml(path: Path) -> dict[str, Any]:
