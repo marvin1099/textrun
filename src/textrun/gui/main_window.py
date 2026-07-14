@@ -219,12 +219,10 @@ class MainWindow(QMainWindow):
             widget.set_backends(chain)
 
     def _select_region(self) -> None:
-        # Try slurp on Wayland first (avoids compositor blur)
         rect = select_region()
         if rect is not None:
             self._on_region_selected(rect)
             return
-        # Fall back to Qt overlay
         self._selector = QtRegionSelector()
         self._selector.region_selected.connect(self._on_region_selected)
         self._selector.cancelled.connect(self._on_region_cancelled)

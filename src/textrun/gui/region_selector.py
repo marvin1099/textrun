@@ -1,14 +1,11 @@
-"""Region selection with Wayland-aware fallback.
+"""Region selection via fullscreen screenshot display.
 
-On X11: uses Qt transparent overlay.
-On Wayland: uses slurp (Wayland-native, avoids compositor blur).
-Fallback: screenshots the screen, shows it fullscreen with overlay for selection.
+Takes a screenshot, displays it fullscreen, and lets the user draw a rectangle.
 """
 
 from __future__ import annotations
 
 import logging
-import os
 import shutil
 import subprocess
 import tempfile
@@ -19,34 +16,6 @@ from PySide6.QtGui import QFont, QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
 logger = logging.getLogger(__name__)
-
-
-def is_wayland() -> bool:
-    """Detect if running on Wayland."""
-    return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
-
-
-def select_region_slurp() -> QRect | None:
-    """Use slurp to select a region on Wayland. Returns QRect or None."""
-    if shutil.which("slurp") is None:
-        return None
-    try:
-        result = subprocess.run(
-            ["slurp", "-f", "%x %y %w %h"],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        if result.returncode != 0 or not result.stdout.strip():
-            return None
-        parts = result.stdout.strip().split()
-        if len(parts) != 4:
-            return None
-        x, y, w, h = int(parts[0]), int(parts[1]), int(parts[2]), int(parts[3])
-        return QRect(x, y, w, h)
-    except (subprocess.TimeoutExpired, ValueError, FileNotFoundError) as exc:
-        logger.warning("slurp failed: %s", exc)
-        return None
 
 
 def _take_screenshot() -> QPixmap | None:
@@ -90,13 +59,13 @@ def _take_screenshot() -> QPixmap | None:
 
 
 def select_region(config_region: dict | None = None) -> QRect | None:
-    """Select a region: use config if set, then slurp on Wayland.
+    """Select a region from config dict, or return None to use the screenshot overlay.
 
     Args:
         config_region: Region dict from profile config with x, y, width, height.
 
     Returns:
-        QRect with the selected region, or None to use Qt overlay.
+        QRect with the selected region, or None to launch the screenshot selector.
     """
     if config_region:
         return QRect(
@@ -105,22 +74,14 @@ def select_region(config_region: dict | None = None) -> QRect | None:
             config_region["width"],
             config_region["height"],
         )
-
-    if is_wayland():
-        rect = select_region_slurp()
-        if rect is not None:
-            return rect
-        logger.info("slurp not available, falling back to screenshot overlay")
-
     return None
 
 
 class QtRegionSelector(QWidget):
-    """Fullscreen overlay for selecting a screen region.
+    """Fullscreen screenshot-based region selector.
 
-    Screenshots the screen first, then displays it fullscreen with a
-    semi-transparent overlay. This avoids compositor blur issues on Wayland
-    while still providing visual context for selection.
+    Takes a screenshot, displays it fullscreen with a dark overlay,
+    and lets the user draw a rectangle to pick the region.
     """
 
     region_selected = Signal(QRect)
@@ -132,7 +93,6 @@ class QtRegionSelector(QWidget):
             Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
 
         self.setMouseTracking(True)
         self._start = None
@@ -152,7 +112,6 @@ class QtRegionSelector(QWidget):
         self._selecting = False
         self._rect = QRect()
 
-        # Screenshot the screen for background context
         self._screenshot = _take_screenshot()
 
         self.setCursor(Qt.CursorShape.CrossCursor)
@@ -164,7 +123,6 @@ class QtRegionSelector(QWidget):
         painter = QPainter(self)
 
         if self._screenshot is not None and not self._screenshot.isNull():
-            # Draw screenshot as background
             painter.drawPixmap(
                 0,
                 0,
@@ -173,11 +131,11 @@ class QtRegionSelector(QWidget):
                 self._screenshot,
             )
 
-        # Semi-transparent dark overlay (~80% transparent)
-        painter.fillRect(self.rect(), QColor(0, 0, 0, 51))
+        # Dark overlay
+        painter.fillRect(self.rect(), QColor(0, 0, 0, 80))
 
         if not self._rect.isNull():
-            # Show screenshot clearly in selected area
+            # Clear overlay in selected area so screenshot shows through
             if self._screenshot is not None and not self._screenshot.isNull():
                 painter.setClipRect(self._rect)
                 painter.drawPixmap(
