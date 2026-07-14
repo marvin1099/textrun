@@ -93,7 +93,7 @@ class MainWindow(QMainWindow):
         self._backend_widgets: dict[str, BackendOrderWidget] = {}
 
         self.setWindowTitle("textrun - Text Reader Config")
-        self.setMinimumSize(600, 550)
+        self.setMinimumSize(600, 700)
 
         central = QWidget()
         self.setCentralWidget(central)
