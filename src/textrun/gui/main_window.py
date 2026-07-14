@@ -295,30 +295,32 @@ class MainWindow(QMainWindow):
         try:
             import toml
 
-            data = {}
-            if target_file.exists():
-                data = toml.load(target_file)
-
+            # Update current profile settings from GUI widgets
             profile = self.profile_combo.currentText()
-            if profile not in data:
-                data[profile] = {}
+            profile_data = self.config._data.setdefault("profiles", {}).get(profile, {})
 
-            data[profile]["scroll_amount"] = self.scroll_spin.value()
-            data[profile]["scroll_delay"] = self.delay_spin.value()
-            data[profile]["max_scroll_attempts"] = self.max_spin.value()
+            profile_data["scroll_amount"] = self.scroll_spin.value()
+            profile_data["scroll_delay"] = self.delay_spin.value()
+            profile_data["max_scroll_attempts"] = self.max_spin.value()
 
             if self._region:
                 x, y, w, h = self._region
-                data[profile]["region"] = {"x": x, "y": y, "width": w, "height": h}
+                profile_data["region"] = {"x": x, "y": y, "width": w, "height": h}
 
             for section, widget in self._backend_widgets.items():
                 chain = widget.get_backends()
-                if section not in data[profile]:
-                    data[profile][section] = {}
-                data[profile][section]["chain"] = chain
+                if section not in profile_data:
+                    profile_data[section] = {}
+                profile_data[section]["chain"] = chain
+
+            # Store back if it was a new profile without inherits
+            if "inherits" not in profile_data and profile != "global":
+                profile_data.setdefault("inherits", "global")
+
+            self.config._data.setdefault("profiles", {})[profile] = profile_data
 
             with open(target_file, "w") as f:
-                toml.dump(data, f)
+                toml.dump(self.config._data, f)
 
             self.statusBar().showMessage(f"Saved to {target_file}", 3000)
         except Exception as exc:
