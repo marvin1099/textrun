@@ -209,8 +209,8 @@ class MainWindow(QMainWindow):
         self.profile_combo.setCurrentIndex(idx)
 
     def _on_profile_changed(self, name: str) -> None:
-        # Reload config for this profile
-        self.config = load_config(profile=name)
+        # Reload config for this profile from in-memory data
+        self.config = Config(self.config._data, profile=name)
         self.scroll_spin.setValue(self.config.get("scroll_amount", 3))
         self.delay_spin.setValue(int(self.config.get("scroll_delay", 1.0)))
         self.max_spin.setValue(self.config.get("max_scroll_attempts", 50))
@@ -263,6 +263,7 @@ class MainWindow(QMainWindow):
         self.config._data.setdefault("profiles", {})[name] = {"inherits": parent}
         self.profile_combo.addItem(name)
         self.profile_combo.setCurrentText(name)
+        self._save_config()
 
     def _delete_profile(self) -> None:
         name = self.profile_combo.currentText()
@@ -279,6 +280,7 @@ class MainWindow(QMainWindow):
             return
         self.config._data.get("profiles", {}).pop(name, None)
         self.profile_combo.removeItem(self.profile_combo.currentIndex())
+        self._save_config()
 
     def _copy_command(self) -> None:
         profile = self.profile_combo.currentText()
