@@ -100,6 +100,7 @@ class QtRegionSelector(QWidget):
         self._selecting = False
         self._rect = QRect()
         self._screenshot: QPixmap | None = None
+        self._scale = 1.0
 
     def start(self) -> None:
         screen = QApplication.primaryScreen()
@@ -113,6 +114,20 @@ class QtRegionSelector(QWidget):
         self._rect = QRect()
 
         self._screenshot = _take_screenshot()
+
+        # Scale screenshot to fit widget (handles HiDPI scaling)
+        if self._screenshot is not None and not self._screenshot.isNull():
+            native_size = self._screenshot.size()
+            target_size = geo.size()
+            self._scale = min(
+                target_size.width() / native_size.width(),
+                target_size.height() / native_size.height(),
+            )
+            self._screenshot = self._screenshot.scaled(
+                target_size,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
 
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.showFullScreen()
