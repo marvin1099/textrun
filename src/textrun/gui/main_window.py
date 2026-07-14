@@ -36,6 +36,7 @@ from textrun.config import (
     get_config_dir,
     CONFIG_FILENAME,
     detect_profile,
+    trim_profile,
 )
 from textrun.gui.region_selector import QtRegionSelector, select_region
 
@@ -319,8 +320,17 @@ class MainWindow(QMainWindow):
 
             self.config._data.setdefault("profiles", {})[profile] = profile_data
 
+            # Build trimmed output: global stays full, profiles only keep diffs
+            save_data: dict = {"global": self.config._data.get("global", {})}
+            for pname in self.config.list_profiles():
+                if pname == "global":
+                    continue
+                trimmed = trim_profile(self.config._data, pname)
+                if trimmed:
+                    save_data.setdefault("profiles", {})[pname] = trimmed
+
             with open(target_file, "w") as f:
-                toml.dump(self.config._data, f)
+                toml.dump(save_data, f)
 
             self.statusBar().showMessage(f"Saved to {target_file}", 3000)
         except Exception as exc:

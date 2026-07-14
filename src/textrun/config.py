@@ -65,6 +65,42 @@ def merge_dicts(base: dict, override: dict) -> dict:
     return result
 
 
+def trim_profile(data: dict[str, Any], profile_name: str) -> dict[str, Any]:
+    """Remove sections and settings from a profile that match its parent.
+
+    Only keeps values that actually differ from the inherited parent,
+    so the config file stays clean.
+    """
+    profiles = data.get("profiles", {})
+    global_cfg = data.get("global", {})
+    profile = profiles.get(profile_name, {})
+
+    parent_name = profile.get("inherits", "global")
+    if parent_name == "global":
+        parent = global_cfg
+    else:
+        resolved = resolve_inheritance(profiles, global_cfg)
+        parent = resolved.get(parent_name, global_cfg)
+
+    trimmed: dict[str, Any] = {}
+    for key, value in profile.items():
+        if key == "inherits":
+            trimmed[key] = value
+            continue
+        parent_value = parent.get(key)
+        if isinstance(value, dict) and isinstance(parent_value, dict):
+            # For section dicts (backends etc), compare chains
+            if "chain" in value and "chain" in parent_value:
+                if value["chain"] != parent_value["chain"]:
+                    trimmed[key] = value
+            elif value != parent_value:
+                trimmed[key] = value
+        elif value != parent_value:
+            trimmed[key] = value
+
+    return trimmed
+
+
 def resolve_inheritance(
     profiles: dict[str, dict[str, Any]], global_cfg: dict[str, Any]
 ) -> dict[str, dict[str, Any]]:
