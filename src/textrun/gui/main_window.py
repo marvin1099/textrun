@@ -37,6 +37,7 @@ from textrun.config import (
     CONFIG_FILENAME,
     detect_profile,
     trim_profile,
+    _trim_empty,
 )
 from textrun.gui.region_selector import QtRegionSelector, select_region
 
@@ -321,7 +322,9 @@ class MainWindow(QMainWindow):
             self.config._data.setdefault("profiles", {})[profile] = profile_data
 
             # Build trimmed output: global stays full, profiles only keep diffs
-            save_data: dict = {"global": self.config._data.get("global", {})}
+            save_data: dict = {
+                "global": _trim_empty(self.config._data.get("global", {}))
+            }
             for pname in self.config.list_profiles():
                 if pname == "global":
                     continue

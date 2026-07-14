@@ -69,7 +69,7 @@ def trim_profile(data: dict[str, Any], profile_name: str) -> dict[str, Any]:
     """Remove sections and settings from a profile that match its parent.
 
     Only keeps values that actually differ from the inherited parent,
-    so the config file stays clean.
+    so the config file stays clean. Also strips empty dicts/lists/strings.
     """
     profiles = data.get("profiles", {})
     global_cfg = data.get("global", {})
@@ -98,7 +98,30 @@ def trim_profile(data: dict[str, Any], profile_name: str) -> dict[str, Any]:
         elif value != parent_value:
             trimmed[key] = value
 
-    return trimmed
+    return _trim_empty(trimmed)
+
+
+def _trim_empty(obj: Any) -> Any:
+    """Recursively remove empty dicts, empty lists, and empty strings."""
+    if isinstance(obj, dict):
+        result = {}
+        for k, v in obj.items():
+            cleaned = _trim_empty(v)
+            if (
+                cleaned is not None
+                and cleaned != {}
+                and cleaned != []
+                and cleaned != ""
+            ):
+                result[k] = cleaned
+        return result if result else None
+    if isinstance(obj, list):
+        result = [_trim_empty(item) for item in obj]
+        result = [
+            item for item in result if item is not None and item != {} and item != []
+        ]
+        return result if result else None
+    return obj
 
 
 def resolve_inheritance(
