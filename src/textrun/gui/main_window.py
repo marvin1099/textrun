@@ -31,13 +31,13 @@ from PySide6.QtWidgets import (
 )
 
 from textrun.config import (
-    Config,
-    load_config,
-    get_config_dir,
     CONFIG_FILENAME,
-    detect_profile,
-    trim_profile,
+    Config,
     _trim_empty,
+    detect_profile,
+    get_config_dir,
+    load_config,
+    trim_profile,
 )
 from textrun.gui.region_selector import QtRegionSelector, select_region
 

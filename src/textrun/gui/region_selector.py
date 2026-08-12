@@ -11,8 +11,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QRect, Signal
-from PySide6.QtGui import QFont, QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtCore import QRect, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
 logger = logging.getLogger(__name__)

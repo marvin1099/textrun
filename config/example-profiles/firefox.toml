@@ -11,9 +11,9 @@ chain = ["dotool"]
 
 [profile.scroll.backends.dotool]
 type = "command"
-program = "dotool"
+program = "dotoolc"
 args = []
-stdin = "wheel {scroll_amount}"
+stdin = "wheel -{scroll_amount}"
 stdout = false
 stderr = true
 env = {}

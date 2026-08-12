@@ -57,3 +57,12 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 textrun = ["config/*.toml", "config/**/*.toml"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+ignore = ["EXE002"]

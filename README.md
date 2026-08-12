@@ -128,9 +128,9 @@ chain = ["pyautogui", "xdotool", "dotool", "ydotool"]
 
 [global.scroll.backends.dotool]
 type = "command"
-program = "dotool"
+program = "dotoolc"
 args = []
-stdin = "wheel {scroll_amount}"
+stdin = "wheel -{scroll_amount}"
 
 # OCR backend chain
 [global.ocr]
@@ -173,7 +173,7 @@ Command backends support these fields:
 ```toml
 [backends.my-command]
 type = "command"
-program = "dotool"           # binary name, resolved via PATH
+program = "dotoolc"           # binary name, resolved via PATH
 args = ["arg1", "{var}"]     # list, placeholders resolved
 stdin = "text {var}"         # string: piped to stdin
 env = { KEY = "val" }        # extra environment variables

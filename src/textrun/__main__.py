@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from textrun import __version__
-from textrun.config import load_config, detect_profile
+from textrun.config import detect_profile, load_config
 from textrun.pipeline import Pipeline
 
 

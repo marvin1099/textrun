@@ -64,9 +64,9 @@ env = {}
 
 [global.scroll.backends.dotool]
 type = "command"
-program = "dotool"
+program = "dotoolc"
 args = []
-stdin = "wheel {scroll_amount}"
+stdin = "wheel -{scroll_amount}"
 stdout = false
 stderr = true
 env = {}
@@ -74,7 +74,7 @@ env = {}
 [global.scroll.backends.ydotool]
 type = "command"
 program = "ydotool"
-args = ["mousemove", "--wheel", "--", "0", "{scroll_amount}"]
+args = ["mousemove", "--wheel", "--", "0", "-{scroll_amount}"]
 stdout = false
 stderr = true
 env = {}
@@ -115,7 +115,7 @@ function = "pyttsx3_say"
 
 [global.tts.backends.piper]
 type = "command"
-program = "piper"
+program = "piper-tts"
 args = ["--model", "{model_path}", "--output_file", "{output_path}"]
 stdin = true
 stdout = false
@@ -170,9 +170,9 @@ chain = ["dotool", "ydotool", "pyautogui", "xdotool"]
 
 [profiles.wayland.scroll.backends.dotool]
 type = "command"
-program = "dotool"
+program = "dotoolc"
 args = []
-stdin = "wheel {scroll_amount}"
+stdin = "wheel -{scroll_amount}"
 stdout = false
 stderr = true
 env = {}
@@ -180,7 +180,7 @@ env = {}
 [profiles.wayland.scroll.backends.ydotool]
 type = "command"
 program = "ydotool"
-args = ["mousemove", "--wheel", "--", "0", "{scroll_amount}"]
+args = ["mousemove", "--wheel", "--", "0", "-{scroll_amount}"]
 stdout = false
 stderr = true
 env = {}
@@ -222,9 +222,9 @@ function = "pyautogui_scroll"
 
 [profiles.x11.scroll.backends.dotool]
 type = "command"
-program = "dotool"
+program = "dotoolc"
 args = []
-stdin = "wheel {scroll_amount}"
+stdin = "wheel -{scroll_amount}"
 stdout = false
 stderr = true
 env = {}
@@ -232,7 +232,7 @@ env = {}
 [profiles.x11.scroll.backends.ydotool]
 type = "command"
 program = "ydotool"
-args = ["mousemove", "--wheel", "--", "0", "{scroll_amount}"]
+args = ["mousemove", "--wheel", "--", "0", "-{scroll_amount}"]
 stdout = false
 stderr = true
 env = {}
@@ -264,9 +264,9 @@ chain = ["dotool"]
 
 [profiles.firefox.scroll.backends.dotool]
 type = "command"
-program = "dotool"
+program = "dotoolc"
 args = []
-stdin = "wheel {scroll_amount}"
+stdin = "wheel -{scroll_amount}"
 stdout = false
 stderr = true
 env = {}
@@ -283,7 +283,7 @@ chain = ["ydotool"]
 [profiles.game-terminal.scroll.backends.ydotool]
 type = "command"
 program = "ydotool"
-args = ["mousemove", "--wheel", "--", "0", "{scroll_amount}"]
+args = ["mousemove", "--wheel", "--", "0", "-{scroll_amount}"]
 stdout = false
 stderr = true
 env = {}

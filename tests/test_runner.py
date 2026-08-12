@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 from textrun.runner import (
     AdapterBackend,
     CommandBackend,
