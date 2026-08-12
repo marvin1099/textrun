@@ -19,6 +19,7 @@ diff_threshold = 5
 tts_enabled = true
 language = "eng"
 output_dir = "/tmp/textrun"
+piper_model = "/usr/share/piper-voices/en/en_US/amy/medium/en_US-amy-medium.onnx"
 
 # ── Screenshot ───────────────────────────────────────────────
 [global.screenshot]
@@ -116,7 +117,7 @@ function = "pyttsx3_say"
 [global.tts.backends.piper]
 type = "command"
 program = "piper-tts"
-args = ["--model", "{model_path}", "--output_file", "{output_path}"]
+args = ["--model", "{piper_model}", "--output_file", "{output_path}"]
 stdin = true
 stdout = false
 stderr = true

@@ -203,6 +203,10 @@ class Config:
             "command_timeout": self.get("command_timeout", 30),
             "diff_threshold": self.get("diff_threshold", 5),
             "output_dir": self.get("output_dir", "/tmp/textrun"),
+            "piper_model": self.get(
+                "piper_model",
+                "/usr/share/piper-voices/en/en_US/amy/medium/en_US-amy-medium.onnx",
+            ),
         }
         # Include region from profile config if set
         region = self.get("region")
