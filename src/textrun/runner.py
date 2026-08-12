@@ -68,7 +68,7 @@ class CommandBackend(Backend):
         capture_stderr = self.config.get("stderr", True)
 
         cmd = [binary] + [str(a) for a in args]
-        logger.debug("[%s] Running: %s", self.name, cmd)
+        logger.info("[%s] Running: %s", self.name, cmd)
 
         stdin_data = None
         if isinstance(stdin_cfg, str):
@@ -231,9 +231,26 @@ def run_chain(
     chain: list[str],
     backends: dict[str, dict[str, Any]],
     context: dict[str, Any],
+    skip: set[str] | None = None,
 ) -> BackendResult:
-    """Run backends in chain order, falling through on failure."""
+    """Run backends in chain order, falling through on failure.
+
+    Args:
+        chain: Ordered list of backend names.
+        backends: Backend definitions keyed by name.
+        context: Runtime context passed to each backend.
+        skip: Optional set of backend names to skip (failed earlier in this run).
+
+    Returns:
+        The first successful BackendResult, or a failure result.
+    """
+    if skip:
+        skipped = [name for name in chain if name in skip]
+        if skipped:
+            logger.info("Skipping already-failed backends: %s", skipped)
     for name in chain:
+        if skip and name in skip:
+            continue
         cfg = backends.get(name)
         if cfg is None:
             logger.warning("Backend '%s' not found in config, skipping", name)
@@ -248,6 +265,8 @@ def run_chain(
             logger.info("[%s] Backend succeeded", name)
             return result
         logger.info("[%s] Backend failed, trying next in chain", name)
+        if skip is not None:
+            skip.add(name)
 
     return BackendResult(
         success=False,

@@ -226,3 +226,30 @@ class TestRunChain:
         result = run_chain(chain, backends, {})
         assert not result.success
         assert "exhausted" in result.error
+
+    def test_skip_failed_backends(self):
+        chain = ["missing", "echo"]
+        backends = {
+            "missing": {
+                "type": "command",
+                "program": "nonexistent_xyz",
+                "args": [],
+            },
+            "echo": {
+                "type": "command",
+                "program": "echo",
+                "args": ["ok"],
+                "stdout": True,
+                "stderr": True,
+            },
+        }
+        skip: set[str] = set()
+        # First call: missing fails, echo succeeds, missing gets recorded
+        result = run_chain(chain, backends, {}, skip)
+        assert result.success
+        assert "missing" in skip
+
+        # Second call: missing is skipped entirely
+        result2 = run_chain(chain, backends, {}, skip)
+        assert result2.success
+        assert result2.backend_name == "echo"

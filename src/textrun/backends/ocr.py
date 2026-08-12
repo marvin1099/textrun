@@ -10,12 +10,17 @@ from textrun.runner import BackendResult, run_chain
 logger = logging.getLogger(__name__)
 
 
-def extract_text(config: dict[str, Any], context: dict[str, Any]) -> BackendResult:
+def extract_text(
+    config: dict[str, Any],
+    context: dict[str, Any],
+    skip: set[str] | None = None,
+) -> BackendResult:
     """Extract text from an image using the configured backend chain.
 
     Args:
         config: The 'ocr' section from the profile config.
         context: Runtime context with image_path, language, etc.
+        skip: Optional set of backend names to skip (failed earlier in this run).
 
     Returns:
         BackendResult with output containing extracted text.
@@ -26,4 +31,4 @@ def extract_text(config: dict[str, Any], context: dict[str, Any]) -> BackendResu
     if not chain:
         return BackendResult(success=False, error="No OCR backends configured")
 
-    return run_chain(chain, backends, context)
+    return run_chain(chain, backends, context, skip)

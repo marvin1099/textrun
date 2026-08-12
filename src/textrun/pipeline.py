@@ -21,6 +21,14 @@ class Pipeline:
     def __init__(self, config: Config):
         self.config = config
         self.ctx = config.build_context()
+        # Per-run record of failed backends so we don't retry them every attempt
+        self._failed: dict[str, set[str]] = {
+            "screenshot": set(),
+            "scroll": set(),
+            "ocr": set(),
+            "tts": set(),
+            "audio": set(),
+        }
 
     def _inject_region_backend(self, ss_cfg: dict, ctx: dict) -> dict:
         """Inject grim-region backend at the front of the screenshot chain."""
@@ -77,7 +85,7 @@ class Pipeline:
             # If region is set, inject grim-region backend into chain
             if ctx.get("region") and "grim-region" not in ss_cfg.get("backends", {}):
                 ss_cfg = self._inject_region_backend(ss_cfg, ctx)
-            result = screenshot.capture(ss_cfg, ctx)
+            result = screenshot.capture(ss_cfg, ctx, skip=self._failed["screenshot"])
             if not result.success:
                 logger.error("Screenshot failed: %s", result.error)
                 break
@@ -93,7 +101,7 @@ class Pipeline:
             # 3. OCR the screenshot
             ocr_cfg = self.config.get_section("ocr")
             ocr_ctx = {**ctx, "image_path": screenshot_path}
-            ocr_result = ocr.extract_text(ocr_cfg, ocr_ctx)
+            ocr_result = ocr.extract_text(ocr_cfg, ocr_ctx, skip=self._failed["ocr"])
             if ocr_result.success and ocr_result.output:
                 frames.append(ocr_result.output)
                 logger.info("OCR extracted %d chars", len(ocr_result.output))
@@ -106,7 +114,7 @@ class Pipeline:
 
             # 5. Scroll
             scroll_cfg = self.config.get_section("scroll")
-            scroll_result = scroll.scroll(scroll_cfg, ctx)
+            scroll_result = scroll.scroll(scroll_cfg, ctx, skip=self._failed["scroll"])
             if not scroll_result.success:
                 logger.error("Scroll failed: %s", scroll_result.error)
                 break
@@ -134,13 +142,15 @@ class Pipeline:
         if self.ctx.get("tts_enabled", True) and final_text.strip():
             tts_cfg = self.config.get_section("tts")
             tts_ctx = {**ctx, "text": final_text, "tts_output_path": tts_path}
-            tts_result = tts.synthesize(tts_cfg, tts_ctx)
+            tts_result = tts.synthesize(tts_cfg, tts_ctx, skip=self._failed["tts"])
 
             if tts_result.success:
                 audio_path = tts_result.output or tts_path
                 audio_cfg = self.config.get_section("audio")
                 audio_ctx = {**ctx, "audio_path": audio_path}
-                audio_result = audio.play(audio_cfg, audio_ctx)
+                audio_result = audio.play(
+                    audio_cfg, audio_ctx, skip=self._failed["audio"]
+                )
                 if not audio_result.success:
                     logger.error("Audio playback failed: %s", audio_result.error)
             else:

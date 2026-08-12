@@ -95,6 +95,16 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("textrun - Text Reader Config")
         self.setMinimumSize(600, 700)
 
+        # Load region from active profile config if set
+        region = self.config.get("region")
+        if region:
+            self._region = (
+                int(region["x"]),
+                int(region["y"]),
+                int(region["width"]),
+                int(region["height"]),
+            )
+
         central = QWidget()
         self.setCentralWidget(central)
         main_layout = QVBoxLayout(central)
@@ -126,6 +136,7 @@ class MainWindow(QMainWindow):
 
         self.region_label = QLabel("No region set (full screen)")
         region_layout.addWidget(self.region_label, 1)
+        self._update_region_label()
 
         btn_select = QPushButton("Select Region...")
         btn_select.clicked.connect(self._select_region)
@@ -219,6 +230,18 @@ class MainWindow(QMainWindow):
         for section, widget in self._backend_widgets.items():
             chain = self.config.get_chain(section)
             widget.set_backends(chain)
+        # Reload region for this profile
+        region = self.config.get("region")
+        if region:
+            self._region = (
+                int(region["x"]),
+                int(region["y"]),
+                int(region["width"]),
+                int(region["height"]),
+            )
+        else:
+            self._region = None
+        self._update_region_label()
 
     def _select_region(self) -> None:
         rect = select_region()
@@ -233,12 +256,17 @@ class MainWindow(QMainWindow):
 
     def _on_region_selected(self, rect) -> None:
         self._region = (rect.x(), rect.y(), rect.width(), rect.height())
-        self.region_label.setText(
-            f"Region: x={rect.x()} y={rect.y()} w={rect.width()} h={rect.height()}"
-        )
+        self._update_region_label()
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def _update_region_label(self) -> None:
+        if self._region:
+            x, y, w, h = self._region
+            self.region_label.setText(f"Region: x={x} y={y} w={w} h={h}")
+        else:
+            self.region_label.setText("No region set (full screen)")
 
     def _on_region_cancelled(self) -> None:
         self.show()
@@ -247,7 +275,7 @@ class MainWindow(QMainWindow):
 
     def _clear_region(self) -> None:
         self._region = None
-        self.region_label.setText("No region set (full screen)")
+        self._update_region_label()
 
     def _add_profile(self) -> None:
         from PySide6.QtWidgets import QInputDialog
