@@ -81,6 +81,14 @@ def build_parser() -> argparse.ArgumentParser:
         help=("Daemon-like: register the global shortcuts and wait, no window shown"),
     )
     parser.add_argument(
+        "--install-desktop",
+        action="store_true",
+        help=(
+            "Install .desktop entry and icon so global shortcuts register "
+            "under 'textrun' instead of the launching terminal"
+        ),
+    )
+    parser.add_argument(
         "--region",
         type=parse_region,
         default=None,
@@ -145,6 +153,17 @@ def main(argv: list[str] | None = None) -> None:
         cfg = load_config(args.config, profile="global")
         for p in cfg.list_profiles():
             print(p)
+        sys.exit(0)
+
+    if args.install_desktop:
+        from textrun.desktop import install_desktop_files
+
+        for p in install_desktop_files():
+            print(f"Installed: {p}")
+        print(
+            "Launch textrun from your app menu so global shortcuts "
+            "register under 'textrun' instead of your terminal."
+        )
         sys.exit(0)
 
     overrides: dict = {}

@@ -247,6 +247,12 @@ Features:
 Headless variant: `textrun --shortcuts` registers the global shortcuts
 (`capture_shortcut`, `capture_shortcut_stop`) and waits without showing a
 window; captures run with the selected profile's saved config.
+
+Tip: run `textrun --install-desktop` once. The Wayland global-shortcuts
+portal attributes shortcuts to the launching app — started from a
+terminal they appear under e.g. "Konsole"; with the desktop entry
+installed and textrun launched from the app menu, they register under
+"textrun" with its own icon.
 - **Copy command** — copies `textrun -p <profile>` to clipboard
 - **Save config** — writes settings to `~/.config/textrun/config.toml`
 
