@@ -103,6 +103,27 @@ class StreamSpeaker:
             logger.warning("[%s] Stream feed failed: %s", self.name, exc)
             return False
 
+    def kill(self) -> None:
+        """Terminate both processes immediately (stops audio right away)."""
+        procs = [p for p in (self._prod, self._cons) if p is not None]
+        for proc in procs:
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+            except Exception:
+                pass
+        for proc in procs:
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                except Exception:
+                    pass
+        self._err_chunks = []
+        logger.info("[%s] Live stream stopped", self.name)
+
     def finish(self, timeout: float = 1800) -> tuple[int, int]:
         """Close stdin and wait for both processes. Returns their exit codes."""
         codes = (-1, -1)
@@ -146,6 +167,7 @@ class ChunkSpeaker:
         self._queue: queue.Queue[str] = queue.Queue()
         self._failures = 0
         self._thread: threading.Thread | None = None
+        self._stopped = threading.Event()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._worker, daemon=True)
@@ -154,7 +176,7 @@ class ChunkSpeaker:
     def _worker(self) -> None:
         while True:
             chunk = self._queue.get()
-            if chunk is None:
+            if chunk is None or self._stopped.is_set():
                 break
             ctx = {**self._base_ctx, "text": chunk}
             result = self._synthesize(self._tts_cfg, ctx)
@@ -163,7 +185,23 @@ class ChunkSpeaker:
                 logger.warning("Chunk playback failed: %s", result.error)
 
     def feed(self, text: str) -> None:
-        self._queue.put(text)
+        if not self._stopped.is_set():
+            self._queue.put(text)
+
+    def stop(self) -> None:
+        """Stop playback: drop queued chunks; the current chunk finishes."""
+        if self._stopped.is_set():
+            return
+        self._stopped.set()
+        while True:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
+
+    @property
+    def stopped(self) -> bool:
+        return self._stopped.is_set()
 
     def finish(self, timeout: float = 1800) -> int:
         """Stop accepting input and wait until all queued chunks played."""

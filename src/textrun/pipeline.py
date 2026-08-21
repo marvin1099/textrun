@@ -187,7 +187,7 @@ class Pipeline:
                 logger.debug("Frame %d text:\n%s", attempt, ocr_result.output)
 
                 # Live: hand newly confirmed text to the speaker right away
-                if live_stitcher is not None:
+                if live_stitcher is not None and not self.cancel_event.is_set():
                     delta = live_stitcher.add_frame(ocr_result.output.splitlines())
                     if delta.strip():
                         logger.info("Live: feeding %d chars", len(delta))
@@ -242,19 +242,29 @@ class Pipeline:
         )
         logger.debug("Final text:\n%s", final_text)
 
-        # 8. TTS
+        # 8. TTS — cancelled runs stop reading instead of finishing it
+        cancelled = self.cancel_event.is_set()
         if live_stitcher is not None:
-            # Finish live playback first
             if speaker is not None:
-                codes = speaker.finish()
-                if codes != (0, 0):
-                    logger.warning("Live stream ended with errors: %s", codes)
+                if cancelled:
+                    speaker.kill()
+                else:
+                    codes = speaker.finish()
+                    if codes != (0, 0):
+                        logger.warning("Live stream ended with errors: %s", codes)
             if chunk_speaker is not None:
+                if cancelled:
+                    chunk_speaker.stop()
                 failures = chunk_speaker.finish()
                 if failures:
                     logger.warning("%d live chunks failed to play", failures)
 
-        if self.ctx.get("tts_enabled", True) and final_text.strip() and not played_live:
+        if (
+            not cancelled
+            and self.ctx.get("tts_enabled", True)
+            and final_text.strip()
+            and not played_live
+        ):
             # Batch path (or fallback when live playback never produced audio)
             tts_ctx = {**ctx, "text": final_text, "tts_output_path": tts_path}
             tts_result = tts.synthesize(tts_cfg, tts_ctx, skip=self._failed["tts"])
