@@ -31,6 +31,14 @@ tts_volume = 100
 capture_shortcut = "CTRL+ALT+X"
 # Global shortcut to stop a running capture early (text read so far is kept)
 capture_shortcut_stop = "CTRL+ALT+Z"
+#
+# ── Capture area (written by the GUI region picker) ─────────
+# These keys live in a profile (e.g. [profiles.wayland]) and are normally
+# not set by hand — the GUI saves them when you pick a region:
+#   region      = { x, y, width, height }  logical desktop coords
+#   screen_size = { width, height }        full logical desktop size
+#   monitors    = [ { x, y, width, height, scale } ]  per-monitor layout;
+#                 lets captures stay pixel-accurate on mixed-DPI setups
 
 # ── Screenshot ───────────────────────────────────────────────
 [global.screenshot]
