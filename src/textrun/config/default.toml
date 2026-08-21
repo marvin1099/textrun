@@ -41,7 +41,7 @@ env = {}
 [global.screenshot.backends.spectacle]
 type = "command"
 program = "spectacle"
-args = ["--background", "--nonotify", "--output", "{output_path}"]
+args = ["--background", "--nonotify", "--fullscreen", "--output", "{output_path}"]
 stdout = false
 stderr = true
 env = {}
@@ -164,7 +164,9 @@ env = {}
 inherits = "global"
 
 [profiles.wayland.screenshot]
-chain = ["grim", "pyscreenshot", "spectacle"]
+# spectacle first: headless with -b -n, works on KDE Wayland.
+# grim only works on wlroots compositors (sway etc.), not KWin.
+chain = ["spectacle", "pyscreenshot", "grim"]
 
 [profiles.wayland.scroll]
 chain = ["dotool", "ydotool", "pyautogui", "xdotool"]

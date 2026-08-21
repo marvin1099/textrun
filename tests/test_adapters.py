@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from textrun.adapters import playsound3_play, pyscreenshot_capture
+from textrun.adapters import crop_to_region, playsound3_play, pyscreenshot_capture
 
 
 class TestPyscreenshotCapture:
@@ -32,6 +32,32 @@ class TestPyscreenshotCapture:
             assert result == out
         except ImportError:
             pytest.skip("pyscreenshot not installed")
+
+
+class TestCropToRegion:
+    def _make_image(self, path, size):
+        from PIL import Image
+
+        Image.new("RGB", size, color="white").save(path)
+
+    def test_crops_with_scale(self, tmp_path):
+        img_path = str(tmp_path / "shot.png")
+        self._make_image(img_path, (3840, 2160))
+        region = {"x": 100, "y": 50, "width": 200, "height": 100}
+        screen = {"logical_width": 2560}
+        crop_to_region(img_path, region, screen)
+        from PIL import Image
+
+        assert Image.open(img_path).size == (300, 150)
+
+    def test_skips_already_cropped(self, tmp_path):
+        img_path = str(tmp_path / "shot.png")
+        self._make_image(img_path, (300, 150))
+        region = {"x": 10, "y": 10, "width": 300, "height": 150}
+        crop_to_region(img_path, region, None)
+        from PIL import Image
+
+        assert Image.open(img_path).size == (300, 150)
 
 
 class TestPlaysound3Play:

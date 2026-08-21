@@ -67,6 +67,33 @@ def playsound3_play(context: dict[str, Any]) -> str:
     return path
 
 
+def crop_to_region(
+    path: str, region: dict[str, Any], screen_size: dict[str, Any] | None = None
+) -> str:
+    """Crop the image at *path* to *region* in place.
+
+    Region coords are logical (GUI); scale is derived from the captured
+    image vs. the saved logical screen size. Without screen_size info
+    (e.g. CLI --region) coords are taken as-is. Skips cropping when the
+    image already matches the target size (backend cropped natively).
+    """
+    from PIL import Image
+
+    img = Image.open(path)
+    logical_width = (screen_size or {}).get("logical_width")
+    scale = img.width / logical_width if logical_width else 1.0
+    x = int(region["x"] * scale)
+    y = int(region["y"] * scale)
+    w = int(region["width"] * scale)
+    h = int(region["height"] * scale)
+
+    if abs(img.width - w) <= 2 and abs(img.height - h) <= 2:
+        return path  # already region-sized
+
+    img.crop((x, y, x + w, y + h)).save(path)
+    return path
+
+
 def pyscreenshot_capture(context: dict[str, Any]) -> str:
     """Capture a screenshot using pyscreenshot. Supports region if set in context."""
     output_path = context.get("output_path", "/tmp/textrun/screenshot.png")
@@ -77,19 +104,9 @@ def pyscreenshot_capture(context: dict[str, Any]) -> str:
     # Grab the full screen, then crop with PIL. Using bbox directly can be
     # unreliable on Wayland (positioning ignored, cutout centered).
     img = ImageGrab.grab()
-    if region:
-        # Region is stored in logical coords (GUI). Compute the scale from
-        # the captured image vs. the saved logical screen size; without
-        # screen_size info (e.g. CLI --region) coords are taken as-is.
-        screen_size = context.get("screen_size") or {}
-        logical_width = screen_size.get("logical_width")
-        scale = img.width / logical_width if logical_width else 1.0
-        x = int(region["x"] * scale)
-        y = int(region["y"] * scale)
-        w = int(region["width"] * scale)
-        h = int(region["height"] * scale)
-        img = img.crop((x, y, x + w, y + h))
     img.save(output_path)
+    if region:
+        crop_to_region(output_path, region, context.get("screen_size"))
     return output_path
 
 

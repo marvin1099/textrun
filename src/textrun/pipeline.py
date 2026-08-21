@@ -47,9 +47,13 @@ class Pipeline:
         }
         chain = ss_cfg.get("chain", [])
         backends = ss_cfg.get("backends", {})
+        # Replace the plain grim entry (full-screen only) with the region
+        # variant instead of forcing it to the front — grim never works on
+        # KWin, so it must not jump ahead of working backends.
         if "grim" in chain:
-            chain.remove("grim")
-        chain.insert(0, "grim-region")
+            chain[chain.index("grim")] = "grim-region"
+        else:
+            chain.append("grim-region")
         backends["grim-region"] = grim_region_cfg
         ss_cfg["chain"] = chain
         ss_cfg["backends"] = backends
@@ -96,6 +100,15 @@ class Pipeline:
                 logger.error("Screenshot failed: %s", result.error)
                 break
             logger.info("Screenshot captured: %s", screenshot_path)
+
+            # Crop to region if set (backends that captured natively are
+            # detected by size and left untouched)
+            if ctx.get("region"):
+                from textrun.adapters import crop_to_region
+
+                crop_to_region(
+                    screenshot_path, ctx["region"], self.ctx.get("screen_size")
+                )
 
             # 2. Check if content changed from previous frame
             if attempt > 1 and Path(prev_screenshot).is_file():
