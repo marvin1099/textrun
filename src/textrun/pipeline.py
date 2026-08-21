@@ -147,7 +147,10 @@ class Pipeline:
                 from textrun.adapters import crop_to_region
 
                 crop_to_region(
-                    screenshot_path, ctx["region"], self.ctx.get("screen_size")
+                    screenshot_path,
+                    ctx["region"],
+                    self.ctx.get("screen_size"),
+                    self.ctx.get("config_monitors"),
                 )
 
             # 2. Check if content changed from previous frame

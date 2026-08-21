@@ -40,6 +40,17 @@ class TestCropToRegion:
 
         Image.new("RGB", size, color="white").save(path)
 
+    @pytest.fixture(autouse=True)
+    def _no_live_monitors(self, monkeypatch):
+        # Tests must not depend on the machine's real display session;
+        # keep the config_monitors fallback, drop live providers
+        import textrun.monitors as mon_mod
+
+        def fake_get(config_monitors=None, refresh=False):
+            return mon_mod.normalize_config_monitors(config_monitors)
+
+        monkeypatch.setattr(mon_mod, "get_monitors", fake_get)
+
     def test_crops_with_scale(self, tmp_path):
         img_path = str(tmp_path / "shot.png")
         self._make_image(img_path, (3840, 2160))
@@ -58,6 +69,35 @@ class TestCropToRegion:
         from PIL import Image
 
         assert Image.open(img_path).size == (300, 150)
+
+    def test_crops_with_config_monitors_mixed_dpi(self, tmp_path):
+        img_path = str(tmp_path / "shot.png")
+        self._make_image(img_path, (1920 + 3840, 2160))
+        monitors = [
+            {
+                "name": "A",
+                "logical_x": 0,
+                "logical_y": 0,
+                "logical_width": 1920,
+                "logical_height": 1080,
+                "real_width": 1920,
+                "real_height": 1080,
+            },
+            {
+                "name": "B",
+                "logical_x": 1920,
+                "logical_y": 0,
+                "logical_width": 2560,
+                "logical_height": 1440,
+                "real_width": 3840,
+                "real_height": 2160,
+            },
+        ]
+        region = {"x": 2020, "y": 100, "width": 1280, "height": 720}
+        crop_to_region(img_path, region, None, config_monitors=monitors)
+        from PIL import Image
+
+        assert Image.open(img_path).size == (1920, 1080)
 
 
 class TestPlaysound3Play:

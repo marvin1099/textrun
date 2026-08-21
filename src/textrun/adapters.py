@@ -96,28 +96,41 @@ def playsound3_play(context: dict[str, Any]) -> str:
 
 
 def crop_to_region(
-    path: str, region: dict[str, Any], screen_size: dict[str, Any] | None = None
+    path: str,
+    region: dict[str, Any],
+    screen_size: dict[str, Any] | None = None,
+    config_monitors: list | None = None,
 ) -> str:
     """Crop the image at *path* to *region* in place.
 
-    Region coords are logical and global (GUI); scale is derived from the
-    captured image vs. the saved virtual desktop size, with the desktop
-    origin applied for multi-monitor layouts. Without screen_size info
-    (e.g. CLI --region) coords are taken as-is. Skips cropping when the
-    image already matches the target size (backend cropped natively).
+    Region coords are logical and global (GUI). Monitor layout comes from
+    live providers (wlpdisplays/screeninfo/xrandr), then config-saved
+    monitors, then the legacy single-scale screen_size dict; with no info
+    at all coords are taken as-is. Skips cropping when the image already
+    matches the target size (backend cropped natively).
     """
     from PIL import Image
 
+    from textrun.monitors import get_monitors, region_crop_rect, single_from_screen_size
+
     img = Image.open(path)
-    info = screen_size or {}
-    logical_width = info.get("logical_width")
-    scale = img.width / logical_width if logical_width else 1.0
-    ox = int(info.get("logical_x", 0) * scale)
-    oy = int(info.get("logical_y", 0) * scale)
-    x = int(region["x"] * scale) - ox
-    y = int(region["y"] * scale) - oy
-    w = int(region["width"] * scale)
-    h = int(region["height"] * scale)
+    mons = get_monitors(config_monitors=config_monitors)
+    if mons is None and screen_size:
+        # Legacy aggregate info: missing real dims come from the capture
+        info = dict(screen_size)
+        if not info.get("real_width"):
+            info["real_width"] = img.width
+        if not info.get("real_height"):
+            info["real_height"] = img.height
+        mons = single_from_screen_size(info)
+
+    if mons:
+        x, y, w, h = region_crop_rect(region, mons)
+    else:
+        x = int(region["x"])
+        y = int(region["y"])
+        w = int(region["width"])
+        h = int(region["height"])
 
     if abs(img.width - w) <= 2 and abs(img.height - h) <= 2:
         return path  # already region-sized

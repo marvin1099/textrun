@@ -54,14 +54,34 @@ def _qimage_from_pil(img) -> QImage:
 
 
 def _crop_pil_to_screen(img, screen):
-    """Crop a PIL image of the virtual desktop down to one monitor."""
+    """Crop a PIL image of the virtual desktop down to one monitor.
+
+    Uses live monitor data (mixed-DPI aware) when available; falls back
+    to a uniform aggregate scale otherwise.
+    """
+    sgeo = screen.geometry()
+    try:
+        from textrun.monitors import find_tile_for_screen, get_monitors
+
+        mons = get_monitors()
+        if mons:
+            tile = find_tile_for_screen(
+                mons,
+                name=screen.name(),
+                logical_geo=(sgeo.x(), sgeo.y(), sgeo.width(), sgeo.height()),
+            )
+            if tile:
+                x, y, w, h = tile
+                return img.crop((x, y, x + w, y + h))
+    except Exception as exc:
+        logger.debug("Live monitor lookup failed: %s", exc)
+
     from PySide6.QtWidgets import QApplication
 
     primary = QApplication.primaryScreen()
     if primary is None:
         return img
     vgeo = primary.virtualGeometry()
-    sgeo = screen.geometry()
     x, y, w, h = _screen_crop_rect(
         (vgeo.x(), vgeo.y(), vgeo.width(), vgeo.height()),
         (sgeo.x(), sgeo.y(), sgeo.width(), sgeo.height()),

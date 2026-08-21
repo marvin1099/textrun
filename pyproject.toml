@@ -22,22 +22,26 @@ scroll-pyautogui = ["pyautogui>=0.9"]
 tts-pyttsx3 = ["pyttsx3>=2.90"]
 screenshots-pyscreenshot = ["pyscreenshot>=3.0"]
 gui = ["PySide6>=6.5"]
+displays = ["wlpdisplays", "screeninfo>=0.8"]
 
 # Platform bundles
 wayland = [
     "pytesseract>=0.3.10",
     "rapidocr-onnxruntime",
     "pyscreenshot>=3.0",
+    "wlpdisplays",
 ]
 x11 = [
     "pytesseract>=0.3.10",
     "rapidocr-onnxruntime",
     "pyautogui>=0.9",
+    "screeninfo>=0.8",
 ]
 mac-win = [
     "pytesseract>=0.3.10",
     "rapidocr-onnxruntime",
     "pyttsx3>=2.90",
+    "screeninfo>=0.8",
 ]
 all = [
     "pytesseract>=0.3.10",
@@ -46,6 +50,8 @@ all = [
     "pyttsx3>=2.90",
     "pyscreenshot>=3.0",
     "PySide6>=6.5",
+    "wlpdisplays",
+    "screeninfo>=0.8",
 ]
 dev = ["pytest>=7.0"]
 

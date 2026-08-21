@@ -310,6 +310,33 @@ class MainWindow(QMainWindow):
         self.profile_combo.removeItem(self.profile_combo.currentIndex())
         self._save_config()
 
+    def _collect_monitors(self) -> list[dict] | None:
+        """Per-monitor geometry: live providers first, then Qt screens."""
+        from textrun.monitors import get_monitors
+
+        live = get_monitors(refresh=True)
+        if live:
+            return live
+        app = QApplication.instance()
+        if app is None:
+            return None
+        monitors = []
+        for s in app.screens():
+            geo = s.geometry()
+            dpr = s.devicePixelRatio()
+            monitors.append(
+                {
+                    "name": s.name(),
+                    "logical_x": geo.x(),
+                    "logical_y": geo.y(),
+                    "logical_width": geo.width(),
+                    "logical_height": geo.height(),
+                    "real_width": round(geo.width() * dpr),
+                    "real_height": round(geo.height() * dpr),
+                }
+            )
+        return monitors or None
+
     def _copy_command(self) -> None:
         profile = self.profile_combo.currentText()
         cmd = f"textrun -p {profile}"
@@ -336,8 +363,12 @@ class MainWindow(QMainWindow):
             if self._region:
                 x, y, w, h = self._region
                 profile_data["region"] = {"x": x, "y": y, "width": w, "height": h}
-                # Save the full virtual desktop geometry (all monitors) so
-                # the scale can be computed for fullscreen captures.
+                # Save per-monitor geometry (mixed-DPI safe) for exact
+                # cropping of fullscreen captures at read time.
+                monitors = self._collect_monitors()
+                if monitors:
+                    profile_data["monitors"] = monitors
+                # Legacy aggregate fallback (older textrun versions)
                 screen = QApplication.primaryScreen()
                 if screen is not None:
                     geo = screen.virtualGeometry()

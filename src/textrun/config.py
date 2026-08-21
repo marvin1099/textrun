@@ -219,6 +219,9 @@ class Config:
         screen_size = self.get("screen_size")
         if screen_size:
             ctx["screen_size"] = screen_size
+        monitors = self.get("monitors")
+        if monitors:
+            ctx["config_monitors"] = monitors
         ctx.update(overrides)
         return ctx
 

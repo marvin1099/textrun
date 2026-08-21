@@ -25,6 +25,20 @@ wheels = [
 ]
 
 [[package]]
+name = "cython"
+version = "3.2.9"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f6/de/db48b8870e766cfea809986cc50c1e986c663a9ab7bafd0ac1a2512c4a26/cython-3.2.9.tar.gz", hash = "sha256:d249c9022ab13286b17bd66f30609e800c5f95efeecb06168990c7a66cecde6c", size = 3293493, upload-time = "2026-07-24T06:21:21.867Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fc/97/2f477d30fc6ca0ff333552233aa6dee0e57323a55913f84f24da9cac26fc/cython-3.2.9-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:e8ec2d5a7b798c84d6779e7ca5318fd928b8fe9dd021106d714dc2e77cdc7555", size = 2992696, upload-time = "2026-07-24T06:21:44.931Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/37/c74d842306c8fe381c415b37460d5e3086a820fac72b8ff5cb48513ccfcd/cython-3.2.9-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:114b2dee0fa1daa48a59574d848da0ff1b6bdb725a755e9b92fad14962e1ff8d", size = 3009571, upload-time = "2026-07-24T06:21:52.534Z" },
+    { url = "https://files.pythonhosted.org/packages/83/fa/7ffbaab88558e28411715ad35d913cac7d64ee965344c185325da84c4309/cython-3.2.9-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:44b7fc417933d65bf31bce00337ff318efa3ea59daed21d10fe842d41e657c08", size = 2998816, upload-time = "2026-07-24T06:22:00.822Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/69/e5969fa87c7b8833f62fe790e1617a1391112fa55fe12079c41a4553119c/cython-3.2.9-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:63a42e131112072f912b66734088abc946c6bc42cb7454461a6dfdd2d09d3bae", size = 3013040, upload-time = "2026-07-24T06:22:08.9Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/4a/342312c5fe021c8e0c386e1915d138e0902c48ae179b0374ab04773a8831/cython-3.2.9-cp39-abi3-macosx_10_9_x86_64.whl", hash = "sha256:944dc8747f640b3527649c566a5fc75ee0c15e80642ea2fdae4fe6378e1a9d4a", size = 2899729, upload-time = "2026-07-24T06:22:24.877Z" },
+    { url = "https://files.pythonhosted.org/packages/00/ec/e61deec9bcfbb0e1b36f8b5ba75cb44644419b4bfd0fdd666bffd21d9579/cython-3.2.9-py3-none-any.whl", hash = "sha256:a2b0e87f6b80790c929308ca0831d686f7a180feab684fe8cd4a4380bd96aaca", size = 1259272, upload-time = "2026-07-24T06:21:18.95Z" },
+]
+
+[[package]]
 name = "easyprocess"
 version = "1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -3936,6 +3950,19 @@ wheels = [
 ]
 
 [[package]]
+name = "screeninfo"
+version = "0.8.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cython", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ec/bb/e69e5e628d43f118e0af4fc063c20058faa8635c95a1296764acc8167e27/screeninfo-0.8.1.tar.gz", hash = "sha256:9983076bcc7e34402a1a9e4d7dabf3729411fd2abb3f3b4be7eba73519cd2ed1", size = 10666, upload-time = "2022-09-09T11:35:23.419Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6e/bf/c5205d480307bef660e56544b9e3d7ff687da776abb30c9cb3f330887570/screeninfo-0.8.1-py3-none-any.whl", hash = "sha256:e97d6b173856edcfa3bd282f81deb528188aff14b11ec3e195584e7641be733c", size = 12907, upload-time = "2022-09-09T11:35:21.351Z" },
+]
+
+[[package]]
 name = "shapely"
 version = "2.1.2"
 source = { registry = "https://pypi.org/simple" }
@@ -4035,9 +4062,15 @@ all = [
     { name = "pytesseract" },
     { name = "pyttsx3" },
     { name = "rapidocr-onnxruntime" },
+    { name = "screeninfo" },
+    { name = "wlpdisplays" },
 ]
 dev = [
     { name = "pytest" },
+]
+displays = [
+    { name = "screeninfo" },
+    { name = "wlpdisplays" },
 ]
 gui = [
     { name = "pyside6" },
@@ -4046,6 +4079,7 @@ mac-win = [
     { name = "pytesseract" },
     { name = "pyttsx3" },
     { name = "rapidocr-onnxruntime" },
+    { name = "screeninfo" },
 ]
 ocr-rapid = [
     { name = "rapidocr-onnxruntime" },
@@ -4066,11 +4100,13 @@ wayland = [
     { name = "pyscreenshot" },
     { name = "pytesseract" },
     { name = "rapidocr-onnxruntime" },
+    { name = "wlpdisplays" },
 ]
 x11 = [
     { name = "pyautogui" },
     { name = "pytesseract" },
     { name = "rapidocr-onnxruntime" },
+    { name = "screeninfo" },
 ]
 
 [package.metadata]
@@ -4100,9 +4136,16 @@ requires-dist = [
     { name = "rapidocr-onnxruntime", marker = "extra == 'ocr-rapid'" },
     { name = "rapidocr-onnxruntime", marker = "extra == 'wayland'" },
     { name = "rapidocr-onnxruntime", marker = "extra == 'x11'" },
+    { name = "screeninfo", marker = "extra == 'all'", specifier = ">=0.8" },
+    { name = "screeninfo", marker = "extra == 'displays'", specifier = ">=0.8" },
+    { name = "screeninfo", marker = "extra == 'mac-win'", specifier = ">=0.8" },
+    { name = "screeninfo", marker = "extra == 'x11'", specifier = ">=0.8" },
     { name = "toml", specifier = ">=0.10" },
+    { name = "wlpdisplays", marker = "extra == 'all'" },
+    { name = "wlpdisplays", marker = "extra == 'displays'" },
+    { name = "wlpdisplays", marker = "extra == 'wayland'" },
 ]
-provides-extras = ["ocr-tesseract", "ocr-rapid", "scroll-pyautogui", "tts-pyttsx3", "screenshots-pyscreenshot", "gui", "wayland", "x11", "mac-win", "all", "dev"]
+provides-extras = ["ocr-tesseract", "ocr-rapid", "scroll-pyautogui", "tts-pyttsx3", "screenshots-pyscreenshot", "gui", "displays", "wayland", "x11", "mac-win", "all", "dev"]
 
 [[package]]
 name = "toml"
@@ -4123,4 +4166,13 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ae/5f/57ff8b434839e70dab45601284ea413e947a63799891b7553e5960a793a8/tqdm-4.68.4.tar.gz", hash = "sha256:19829c9673638f2a0b8617da4cdcb927e831cd88bcfcb6e78d42a4d1af131520", size = 792418, upload-time = "2026-07-07T09:58:18.369Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/22/2a/5e5e750890ada51017d18d0d4c30da696e5b5bd3180947729927628fc3cb/tqdm-4.68.4-py3-none-any.whl", hash = "sha256:5168118b2368f48c561afda8020fd79195b1bdb0bdf8086b88442c267a315dc2", size = 676612, upload-time = "2026-07-07T09:58:16.256Z" },
+]
+
+[[package]]
+name = "wlpdisplays"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/32/de/9cc4c370fee30e4a765330151e99df0261ae44e693bfb39b0a2e6acf8d10/wlpdisplays-0.2.0.tar.gz", hash = "sha256:17bc3dd77c58cbd76797847cc0128f59e1e0270d2c663491b21cc42615b96399", size = 19262, upload-time = "2026-08-03T08:33:59.798Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dc/3d/1973c5f2a527a0e4e8349211817583712bbb0c9f1e2298f09a07a3486eee/wlpdisplays-0.2.0-py3-none-any.whl", hash = "sha256:c3b3a3faf8f0bedeb587dfb2ac6a145441197b23149f73763e4d7eb3b17b268e", size = 18549, upload-time = "2026-08-03T08:33:58.383Z" },
 ]
