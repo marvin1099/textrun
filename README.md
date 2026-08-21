@@ -109,6 +109,12 @@ textrun --shortcuts
 textrun -v -p wayland
 ```
 
+### Desktop entry
+
+`textrun --install-desktop` installs a menu entry, so textrun can also be
+used from the app launcher without a terminal: launching it opens the GUI,
+and a secondary "Shortcuts daemon" action starts `--shortcuts`.
+
 ## Configuration
 
 Config file: `~/.config/textrun/config.toml`
