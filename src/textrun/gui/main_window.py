@@ -19,6 +19,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDoubleSpinBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -167,10 +168,12 @@ class MainWindow(QMainWindow):
         settings_layout.addWidget(self.scroll_spin)
 
         settings_layout.addWidget(QLabel("Scroll delay (s):"))
-        self.delay_spin = QSpinBox()
-        self.delay_spin.setRange(0, 30)
+        self.delay_spin = QDoubleSpinBox()
+        self.delay_spin.setRange(0.0, 30.0)
+        self.delay_spin.setDecimals(1)
+        self.delay_spin.setSingleStep(0.1)
         self.delay_spin.setSuffix("s")
-        self.delay_spin.setValue(int(self.config.get("scroll_delay", 1.0)))
+        self.delay_spin.setValue(float(self.config.get("scroll_delay", 1.0)))
         settings_layout.addWidget(self.delay_spin)
 
         settings_layout.addWidget(QLabel("Max scrolls:"))
@@ -248,7 +251,7 @@ class MainWindow(QMainWindow):
         # Reload config for this profile from in-memory data
         self.config = Config(self.config._data, profile=name)
         self.scroll_spin.setValue(self.config.get("scroll_amount", 3))
-        self.delay_spin.setValue(int(self.config.get("scroll_delay", 1.0)))
+        self.delay_spin.setValue(float(self.config.get("scroll_delay", 1.0)))
         self.max_spin.setValue(self.config.get("max_scroll_attempts", 50))
         for section, widget in self._backend_widgets.items():
             chain = self.config.get_chain(section)
@@ -470,7 +473,7 @@ class MainWindow(QMainWindow):
             profile_data = self.config._data.setdefault("profiles", {}).get(profile, {})
 
             profile_data["scroll_amount"] = self.scroll_spin.value()
-            profile_data["scroll_delay"] = self.delay_spin.value()
+            profile_data["scroll_delay"] = round(self.delay_spin.value(), 1)
             profile_data["max_scroll_attempts"] = self.max_spin.value()
 
             if self._region:
