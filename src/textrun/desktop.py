@@ -15,6 +15,8 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+DESKTOP_FILE_ID = "org.textrun.Textrun"
+
 ICON_SVG = """<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <rect x="4" y="4" width="56" height="56" rx="12" fill="#1e3a5f"/>
@@ -62,7 +64,7 @@ def install_desktop_files(target_home: str | None = None) -> list[str]:
     apps_dir.mkdir(parents=True, exist_ok=True)
     icon_dir.mkdir(parents=True, exist_ok=True)
 
-    desktop_path = apps_dir / "org.textrun.Textrun.desktop"
+    desktop_path = apps_dir / f"{DESKTOP_FILE_ID}.desktop"
     icon_path = icon_dir / "textrun.svg"
 
     desktop_path.write_text(DESKTOP_ENTRY, encoding="utf-8")

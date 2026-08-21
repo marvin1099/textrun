@@ -6,6 +6,20 @@ from textrun.gui.region_selector import _screen_crop_rect
 from textrun.gui.shortcuts import _to_pynput_combo
 
 
+class TestApplyAppIcon:
+    def test_sets_icon_and_desktop_file(self, monkeypatch):
+        import pytest
+
+        qtwidgets = pytest.importorskip("PySide6.QtWidgets")
+        monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+        from textrun.gui.main_window import _apply_app_icon
+
+        app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
+        _apply_app_icon(app)
+        assert not app.windowIcon().isNull()
+        assert app.desktopFileName() == "org.textrun.Textrun"
+
+
 class TestScreenCropRect:
     def test_single_monitor_no_offset(self):
         # 1920x1080 logical, image is 2x real pixels

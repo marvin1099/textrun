@@ -14,8 +14,8 @@ import logging
 import sys
 import threading
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QByteArray, Qt, Signal
+from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -529,9 +529,24 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Error", f"Failed to save: {exc}")
 
 
+def _apply_app_icon(app: QGuiApplication) -> None:
+    """Use the bundled SVG icon for taskbar/window and set Wayland identity."""
+    from textrun.desktop import DESKTOP_FILE_ID, ICON_SVG
+
+    pixmap = QPixmap()
+    if pixmap.loadFromData(QByteArray(ICON_SVG.encode("utf-8")), "SVG"):
+        app.setWindowIcon(QIcon(pixmap))
+    else:  # pragma: no cover - cosmetic only
+        logger.debug("Could not load application icon")
+    # Links the window to the installed .desktop file (Wayland taskbar
+    # grouping and portal app attribution)
+    app.setDesktopFileName(DESKTOP_FILE_ID)
+
+
 def run_gui(config: Config | None = None) -> None:
     """Launch the textrun GUI."""
     app = QApplication.instance() or QApplication([])
+    _apply_app_icon(app)
     window = MainWindow(config)
     window.show()
     app.exec()
@@ -559,6 +574,7 @@ def run_shortcuts_daemon(config: Config | None = None) -> None:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
     app = QApplication.instance() or QApplication([])
+    _apply_app_icon(app)
     MainWindow(config)  # never shown; sets up the shortcut bridge
     logger.info(
         "Shortcuts daemon waiting (start: %s, stop: %s)",
