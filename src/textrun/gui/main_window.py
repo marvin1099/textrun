@@ -336,13 +336,15 @@ class MainWindow(QMainWindow):
             if self._region:
                 x, y, w, h = self._region
                 profile_data["region"] = {"x": x, "y": y, "width": w, "height": h}
-                # Save logical and real screen size so the scale can be
-                # computed automatically at capture time.
+                # Save the full virtual desktop geometry (all monitors) so
+                # the scale can be computed for fullscreen captures.
                 screen = QApplication.primaryScreen()
                 if screen is not None:
-                    geo = screen.geometry()
+                    geo = screen.virtualGeometry()
                     dpr = screen.devicePixelRatio()
                     profile_data["screen_size"] = {
+                        "logical_x": geo.x(),
+                        "logical_y": geo.y(),
                         "logical_width": geo.width(),
                         "logical_height": geo.height(),
                         "real_width": round(geo.width() * dpr),

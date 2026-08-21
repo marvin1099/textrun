@@ -72,18 +72,22 @@ def crop_to_region(
 ) -> str:
     """Crop the image at *path* to *region* in place.
 
-    Region coords are logical (GUI); scale is derived from the captured
-    image vs. the saved logical screen size. Without screen_size info
+    Region coords are logical and global (GUI); scale is derived from the
+    captured image vs. the saved virtual desktop size, with the desktop
+    origin applied for multi-monitor layouts. Without screen_size info
     (e.g. CLI --region) coords are taken as-is. Skips cropping when the
     image already matches the target size (backend cropped natively).
     """
     from PIL import Image
 
     img = Image.open(path)
-    logical_width = (screen_size or {}).get("logical_width")
+    info = screen_size or {}
+    logical_width = info.get("logical_width")
     scale = img.width / logical_width if logical_width else 1.0
-    x = int(region["x"] * scale)
-    y = int(region["y"] * scale)
+    ox = int(info.get("logical_x", 0) * scale)
+    oy = int(info.get("logical_y", 0) * scale)
+    x = int(region["x"] * scale) - ox
+    y = int(region["y"] * scale) - oy
     w = int(region["width"] * scale)
     h = int(region["height"] * scale)
 
