@@ -169,7 +169,9 @@ class StreamBackend(Backend):
         play_cmd = [player_bin] + player_args
         logger.info("[%s] Streaming: %s | %s", self.name, cmd, play_cmd)
 
-        timeout = context.get("command_timeout", 30)
+        # Live playback legitimately runs longer than command_timeout;
+        # streams have their own generous cap (configurable via 'timeout').
+        timeout = self.config.get("timeout", 1800)
         try:
             prod = subprocess.Popen(
                 cmd,

@@ -202,6 +202,18 @@ class TestStreamBackend:
         assert not result.success
         assert "Player" in result.error
 
+    def test_timeout(self):
+        cfg = {
+            "type": "stream",
+            "program": "sleep",
+            "args": ["5"],
+            "player": "cat",
+            "timeout": 1,
+        }
+        result = StreamBackend("stream-test", cfg).execute({})
+        assert not result.success
+        assert "timed out" in result.error
+
 
 class TestCreateBackend:
     def test_command(self):
