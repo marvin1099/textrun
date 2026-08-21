@@ -11,8 +11,10 @@ Captures screen content via screenshots, extracts text with OCR, and reads it al
 - **Auto-scroll** — scrolls and re-captures until no new content appears
 - **Text stitching** — deduplicates overlapping OCR frames into clean text
 - **TTS output** — reads extracted text aloud via system TTS or command fallback
+- **Live reading** — text is spoken while still capturing (`tts.live`), streaming or chunked
 - **Configurable backends** — every step (screenshot, scroll, OCR, TTS, audio) is swappable
-- **Global shortcut** — start captures system-wide while the GUI runs (`capture_shortcut`; Wayland global-shortcuts portal or pynput on X11/Win/Mac)
+- **Global shortcuts** — start and stop captures system-wide while the GUI or `--shortcuts` daemon runs (`capture_shortcut`, `capture_shortcut_stop`; Wayland global-shortcuts portal or pynput on X11/Win/Mac)
+- **Mixed-DPI aware** — pixel-accurate captures across monitors with different scales
 - **Chain fallback** — if a backend fails, the next in chain is tried automatically
 - **Profiles** — per-app settings (Firefox, games, terminals) with inheritance from global
 - **GUI** — PySide6 config manager with region picker, profile editor, backend reorder
@@ -29,10 +31,9 @@ Captures screen content via screenshots, extracts text with OCR, and reads it al
 uv tool install --with 'textrun[wayland]' .    # Wayland (Sway, Hyprland, GNOME, KDE)
 uv tool install --with 'textrun[x11]' .        # X11
 uv tool install --with 'textrun[mac-win]' .    # Windows / macOS
-
-# With GUI
-uv tool install --with 'textrun[wayland,gui]' .
 ```
+
+The GUI (PySide6) is a core dependency and always included.
 
 ### Alternative: pipx
 
@@ -231,6 +232,26 @@ width = 800
 height = 600
 ```
 
+The GUI also saves two companion keys for pixel-accurate captures:
+
+```toml
+[profiles.firefox.screen_size]
+width = 2560
+height = 1440
+
+[[profiles.firefox.monitors]]
+x = 0
+y = 0
+width = 2560
+height = 1440
+scale = 1.5
+```
+
+`region` uses logical desktop coordinates; `monitors` records each
+monitor's layout and scale so crops stay correct on mixed-DPI setups.
+Both are written by the GUI region picker — set them by hand only if you
+must.
+
 ## GUI
 
 Ships with PySide6 as a core dependency — no extra install needed.
@@ -243,6 +264,9 @@ Features:
 - **Profile selector** — switch between profiles
 - **Region picker** — click and drag to select capture area
 - **Backend reorder** — drag and drop to change fallback order
+- **Start/Stop buttons + global shortcuts** — capture without touching the CLI
+- **Copy command** — copies `textrun -p <profile>` to clipboard
+- **Save config** — writes settings to `~/.config/textrun/config.toml`
 
 Headless variant: `textrun --shortcuts` registers the global shortcuts
 (`capture_shortcut`, `capture_shortcut_stop`) and waits without showing a
@@ -253,8 +277,6 @@ portal attributes shortcuts to the launching app — started from a
 terminal they appear under e.g. "Konsole"; with the desktop entry
 installed and textrun launched from the app menu, they register under
 "textrun" with its own icon.
-- **Copy command** — copies `textrun -p <profile>` to clipboard
-- **Save config** — writes settings to `~/.config/textrun/config.toml`
 
 ## Backend defaults
 
@@ -311,6 +333,28 @@ profiles. It reaches backends as template placeholders:
 
 The piper-stream player and the mpv/ffplay audio backends use these by
 default. Native TTS engines (speechd, pyttsx3) and playsound3 ignore it.
+
+### Live reading
+
+With `tts.live = true` in `[global.tts]`, text starts playing while
+capture is still running instead of after the last frame:
+
+```toml
+[global.tts]
+live = true             # read incrementally during capture
+live_queue_chunks = true  # see below
+```
+
+- **Streaming TTS** (`piper-stream`): synthesis and playback run as a
+  continuous pipeline — words come out as lines are confirmed stable.
+- **Chunked TTS** (all other backends): confirmed text is queued and
+  spoken chunk-by-chunk; `live_queue_chunks` controls whether chunks are
+  pre-synthesized ahead of playback.
+
+The stitcher holds back the last two lines until later frames confirm
+them; when capture ends they are flushed and read too. The stop shortcut
+cuts off reading immediately. If live playback never produced audio,
+textrun falls back to one batch read at the end.
 
 ## Optional dependencies
 
