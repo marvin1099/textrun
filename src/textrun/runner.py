@@ -6,6 +6,7 @@ import importlib
 import logging
 import shutil
 import subprocess
+import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
@@ -122,6 +123,121 @@ class CommandBackend(Backend):
             return BackendResult(success=False, error=msg, backend_name=self.name)
 
 
+class StreamBackend(Backend):
+    """Backend that pipes a producer command's stdout into a player command.
+
+    Enables live playback: audio starts as soon as the producer emits data
+    instead of waiting for full synthesis (e.g. piper --output-raw | paplay).
+
+    Config fields:
+        type: "stream"
+        program: producer binary (generates audio on stdout)
+        args: producer arguments
+        stdin: true/str — feed context text to producer's stdin
+        player: consumer binary (reads audio from stdin)
+        player_args: consumer arguments
+    """
+
+    def execute(self, context: dict[str, Any]) -> BackendResult:
+        program = self.config.get("program", "")
+        binary = shutil.which(program)
+        if binary is None:
+            msg = f"Binary '{program}' not found in PATH"
+            logger.warning("[%s] %s", self.name, msg)
+            return BackendResult(success=False, error=msg, backend_name=self.name)
+
+        player = self.config.get("player", "")
+        player_bin = shutil.which(player)
+        if player_bin is None:
+            msg = f"Player '{player}' not found in PATH"
+            logger.warning("[%s] %s", self.name, msg)
+            return BackendResult(success=False, error=msg, backend_name=self.name)
+
+        args = [str(a) for a in resolve_value(self.config.get("args", []), context)]
+        player_args = [
+            str(a) for a in resolve_value(self.config.get("player_args", []), context)
+        ]
+
+        stdin_cfg = self.config.get("stdin", None)
+        stdin_data: str | None = None
+        if isinstance(stdin_cfg, str):
+            stdin_data = resolve_value(stdin_cfg, context)
+        elif isinstance(stdin_cfg, bool) and stdin_cfg:
+            stdin_data = resolve_value(context.get("stdin_text", ""), context)
+
+        cmd = [binary] + args
+        play_cmd = [player_bin] + player_args
+        logger.info("[%s] Streaming: %s | %s", self.name, cmd, play_cmd)
+
+        timeout = context.get("command_timeout", 30)
+        try:
+            prod = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            cons = subprocess.Popen(
+                play_cmd,
+                stdin=prod.stdout,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+            )
+            # Parent must not hold the pipe write end, so the producer
+            # gets SIGPIPE if the player dies early.
+            prod.stdout.close()
+
+            prod_err: list[bytes] = []
+            err_thread = threading.Thread(
+                target=lambda: prod_err.append(prod.stderr.read())
+            )
+            err_thread.start()
+
+            rc_prod = 0
+            rc_cons = 0
+            timed_out = False
+            try:
+                if prod.stdin is not None and stdin_data is not None:
+                    prod.stdin.write(stdin_data.encode())
+                if prod.stdin is not None:
+                    prod.stdin.close()
+                rc_prod = prod.wait(timeout=timeout)
+                rc_cons = cons.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                prod.kill()
+                cons.kill()
+                prod.wait()
+                cons.wait()
+            finally:
+                if prod.stdin and not prod.stdin.closed:
+                    prod.stdin.close()
+                err_thread.join(timeout=5)
+
+            stderr_text = b"".join(prod_err).decode(errors="replace").strip()
+            if timed_out:
+                msg = f"Streaming timed out after {timeout}s"
+                logger.warning("[%s] %s", self.name, msg)
+                return BackendResult(success=False, error=msg, backend_name=self.name)
+            if rc_prod != 0 or rc_cons != 0:
+                msg = (
+                    f"Streaming failed (producer exit {rc_prod}, "
+                    f"player exit {rc_cons}): {stderr_text}"
+                )
+                logger.warning("[%s] %s", self.name, msg)
+                return BackendResult(
+                    success=False,
+                    error=msg,
+                    exit_code=rc_prod or rc_cons,
+                    backend_name=self.name,
+                )
+            return BackendResult(success=True, backend_name=self.name)
+        except Exception as exc:
+            msg = f"Unexpected error: {exc}"
+            logger.error("[%s] %s", self.name, msg)
+            return BackendResult(success=False, error=msg, backend_name=self.name)
+
+
 class LibraryBackend(Backend):
     """Backend that calls a Python library function."""
 
@@ -219,6 +335,8 @@ def create_backend(name: str, config: dict[str, Any]) -> Backend | None:
     backend_type = config.get("type", "")
     if backend_type == "command":
         return CommandBackend(name, config)
+    if backend_type == "stream":
+        return StreamBackend(name, config)
     if backend_type == "library":
         return LibraryBackend(name, config)
     if backend_type == "adapter":

@@ -20,6 +20,7 @@ tts_enabled = true
 language = "eng"
 output_dir = "/tmp/textrun"
 piper_model = "/usr/share/piper-voices/en/en_US/amy/medium/en_US-amy-medium.onnx"
+piper_rate = 22050
 
 # ── Screenshot ───────────────────────────────────────────────
 [global.screenshot]
@@ -102,7 +103,8 @@ args = { image = "{image_path}" }
 # piper: Neural quality, command-based fallback
 # espeak-ng: Robotic but always available
 [global.tts]
-chain = ["speechd", "pyttsx3", "piper", "espeak-ng"]
+# piper-stream plays audio live while synthesis is still running
+chain = ["speechd", "pyttsx3", "piper-stream", "piper", "espeak-ng"]
 
 [global.tts.backends.speechd]
 type = "adapter"
@@ -113,6 +115,19 @@ function = "speechd_say"
 type = "adapter"
 adapter = "textrun.adapters"
 function = "pyttsx3_say"
+
+[global.tts.backends.piper-stream]
+type = "stream"
+program = "piper-tts"
+args = ["--model", "{piper_model}", "--output-raw"]
+stdin = true
+player = "paplay"
+player_args = [
+    "--raw",
+    "--rate={piper_rate}",
+    "--channels=1",
+    "--format=s16le",
+]
 
 [global.tts.backends.piper]
 type = "command"

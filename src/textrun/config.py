@@ -207,6 +207,7 @@ class Config:
                 "piper_model",
                 "/usr/share/piper-voices/en/en_US/amy/medium/en_US-amy-medium.onnx",
             ),
+            "piper_rate": self.get("piper_rate", 22050),
         }
         # Include region from profile config if set
         region = self.get("region")

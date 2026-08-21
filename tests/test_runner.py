@@ -6,6 +6,7 @@ from textrun.runner import (
     AdapterBackend,
     CommandBackend,
     LibraryBackend,
+    StreamBackend,
     create_backend,
     resolve_value,
     run_chain,
@@ -163,10 +164,53 @@ class TestAdapterBackend:
         assert "Cannot import" in result.error
 
 
+class TestStreamBackend:
+    def test_success(self):
+        cfg = {
+            "type": "stream",
+            "program": "cat",
+            "args": [],
+            "stdin": True,
+            "player": "wc",
+            "player_args": ["-c"],
+        }
+        result = StreamBackend("stream-test", cfg).execute(
+            {"stdin_text": "hello world"}
+        )
+        assert result.success
+
+    def test_player_failure(self):
+        cfg = {
+            "type": "stream",
+            "program": "echo",
+            "args": ["data"],
+            "player": "false",
+        }
+        result = StreamBackend("stream-test", cfg).execute({})
+        assert not result.success
+        assert "player exit" in result.error
+
+    def test_missing_producer(self):
+        cfg = {"type": "stream", "program": "no_such_bin_xyz", "player": "cat"}
+        result = StreamBackend("stream-test", cfg).execute({})
+        assert not result.success
+        assert "not found" in result.error
+
+    def test_missing_player(self):
+        cfg = {"type": "stream", "program": "cat", "player": "no_such_bin_xyz"}
+        result = StreamBackend("stream-test", cfg).execute({})
+        assert not result.success
+        assert "Player" in result.error
+
+
 class TestCreateBackend:
     def test_command(self):
         b = create_backend("x", {"type": "command", "program": "echo"})
         assert isinstance(b, CommandBackend)
+
+    def test_stream(self):
+        b = create_backend("x", {"type": "stream", "program": "cat", "player": "cat"})
+        assert isinstance(b, StreamBackend)
 
     def test_library(self):
         b = create_backend("x", {"type": "library", "library": "os"})
