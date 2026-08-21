@@ -221,3 +221,78 @@ def stitch_text(frames: list[str]) -> str:
         Deduplicated, stitched text.
     """
     return "\n".join(stitch_frames([f.splitlines() for f in frames]))
+
+
+class LiveStitcher:
+    """Incremental stitcher returning confirmed-stable text deltas.
+
+    Feed frames as they are captured; after each frame it returns the
+    text that is safe to speak: interior lines only (edges are often cut
+    off), minus a holdback of the last lines which later frames may still
+    correct. The first frame's top lines count as certain (true document
+    start).
+    """
+
+    def __init__(self, edge_lines: int = 2, holdback: int = 2):
+        self.edge_lines = edge_lines
+        self.holdback = holdback
+        self.frames: list[list[str]] = []
+        self.positions: list[int] = [0]
+        self.fed = 0
+
+    def _is_strong(self, frame_index: int, k: int, n: int) -> bool:
+        # Bottom edge always unsure; top edge unsure except on frame 0
+        return k < n - self.edge_lines and (frame_index == 0 or k >= self.edge_lines)
+
+    def add_frame(self, lines: list[str]) -> str:
+        """Add a captured frame, return newly confirmed text ('' if none)."""
+        if not lines:
+            return ""
+        if self.frames:
+            offset = find_frame_offset(self.frames[-1], lines)
+            if offset is not None and 0 <= offset <= len(self.frames[-1]):
+                self.positions.append(self.positions[-1] + offset)
+            else:
+                logger.info("Live: no overlap, appending frame")
+                self.positions.append(self.positions[-1] + len(self.frames[-1]))
+        self.frames.append(lines)
+
+        total = max(self.positions[i] + len(f) for i, f in enumerate(self.frames))
+        doc: list[str | None] = [None] * total
+        strong = [False] * total
+
+        def fill(frame_index: int, want_strong: bool) -> None:
+            frame = self.frames[frame_index]
+            for k, line in enumerate(frame):
+                if self._is_strong(frame_index, k, len(frame)) != want_strong:
+                    continue
+                idx = self.positions[frame_index] + k
+                if doc[idx] is None or (
+                    want_strong and line.strip() and not str(doc[idx]).strip()
+                ):
+                    doc[idx] = line
+                    if want_strong:
+                        strong[idx] = True
+
+        for i in range(len(self.frames)):
+            fill(i, True)
+        for i in range(len(self.frames)):
+            fill(i, False)
+
+        # Only hand out up to the last strongly-captured line, minus holdback
+        safe_end = len(doc) - self.holdback
+        while safe_end > 0 and not strong[safe_end - 1]:
+            safe_end -= 1
+        safe_end = max(safe_end, self.fed)
+
+        delta_lines = [
+            line if line is not None else "" for line in doc[self.fed : safe_end]
+        ]
+        self.fed = safe_end
+        if not any(line.strip() for line in delta_lines):
+            return ""
+        return "\n".join(delta_lines) + "\n"
+
+    @property
+    def fed_chars(self) -> int:
+        return self.fed

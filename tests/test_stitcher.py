@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from textrun.stitcher import deduplicate_lines, find_overlap, stitch_frames, stitch_text
+from textrun.stitcher import (
+    LiveStitcher,
+    deduplicate_lines,
+    find_overlap,
+    stitch_frames,
+    stitch_text,
+)
 
 
 class TestFindOverlap:
@@ -149,3 +155,46 @@ class TestEdgeLines:
         nonblank = [line for line in out if line.strip()]
         assert len(nonblank) == 40
         assert len(set(nonblank)) == 40
+
+
+class TestLiveStitcher:
+    def test_first_frame_feeds_interior_only(self):
+        ls = LiveStitcher()
+        frame = ["top1", "top2", "mid1", "mid2", "mid3", "mid4", "bot1", "bot2"]
+        delta = ls.add_frame(frame)
+        lines = delta.splitlines()
+        # First 2 lines certain, last 2 held back
+        assert lines == ["top1", "top2", "mid1", "mid2", "mid3", "mid4"]
+
+    def test_second_frame_feeds_only_new(self):
+        base = [f"line {i}" for i in range(1, 21)]
+        ls = LiveStitcher()
+        first = ls.add_frame(base[:15])
+        assert "line 1" in first
+        assert "line 13" in first  # 15 - 2 holdback
+        assert "line 14" not in first
+
+        second = ls.add_frame(base[12:])
+        assert "line 13" not in second  # already fed
+        assert "line 14" in second
+        assert "line 18" in second
+        assert "line 19" not in second  # holdback
+        # No duplicates across feeds
+        all_fed = (first + second).splitlines()
+        assert len(all_fed) == len(set(all_fed))
+
+    def test_edge_garbage_not_fed(self):
+        ls = LiveStitcher()
+        f1 = ["doc start", "a", "b", "c", "d", "e", "f", "g", "cut-off liX"]
+        delta = ls.add_frame(f1)
+        assert "cut-off liX" not in delta
+
+    def test_empty_frame_returns_empty(self):
+        ls = LiveStitcher()
+        assert ls.add_frame([]) == ""
+
+    def test_no_overlap_appends(self):
+        ls = LiveStitcher()
+        ls.add_frame(["a", "b", "c", "d", "e", "f"])
+        d2 = ls.add_frame(["x", "y", "z", "w", "v", "u"])
+        assert "x" in d2
