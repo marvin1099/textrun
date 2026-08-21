@@ -8,9 +8,20 @@ and returns a result string (or raises on failure).
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+# Cached library instances, keyed by thread (COM objects on Windows are
+# apartment-threaded and must not be shared across threads). Reusing the
+# instance avoids per-chunk init cost during live chunked playback.
+_speechd_clients: dict[int, Any] = {}
+_pyttsx3_engines: dict[int, Any] = {}
+
+
+def _drop_cached(cache: dict, key: int) -> None:
+    cache.pop(key, None)
 
 
 def speechd_say(context: dict[str, Any]) -> str:
@@ -21,14 +32,22 @@ def speechd_say(context: dict[str, Any]) -> str:
 
     import speechd
 
-    client = speechd.Client()
+    key = threading.get_ident()
+    client = _speechd_clients.get(key)
+    if client is None:
+        client = speechd.Client()
+        _speechd_clients[key] = client
+
     try:
         client.set_output_module(context.get("speechd_module", "pico"))
         client.set_language(context.get("language", "eng"))
         client.speak(text)
-        client.close()
     except Exception as exc:
-        client.close()
+        _drop_cached(_speechd_clients, key)
+        try:
+            client.close()
+        except Exception:
+            pass
         raise RuntimeError(f"speech-dispatcher failed: {exc}") from exc
 
     return text
@@ -42,15 +61,24 @@ def pyttsx3_say(context: dict[str, Any]) -> str:
 
     import pyttsx3
 
-    engine = pyttsx3.init()
-    rate = context.get("pyttsx3_rate")
-    if rate is not None:
-        engine.setProperty("rate", rate)
-    volume = context.get("pyttsx3_volume")
-    if volume is not None:
-        engine.setProperty("volume", volume)
-    engine.say(text)
-    engine.runAndWait()
+    key = threading.get_ident()
+    engine = _pyttsx3_engines.get(key)
+    if engine is None:
+        engine = pyttsx3.init()
+        _pyttsx3_engines[key] = engine
+        rate = context.get("pyttsx3_rate")
+        if rate is not None:
+            engine.setProperty("rate", rate)
+        volume = context.get("pyttsx3_volume")
+        if volume is not None:
+            engine.setProperty("volume", volume)
+
+    try:
+        engine.say(text)
+        engine.runAndWait()
+    except Exception as exc:
+        _drop_cached(_pyttsx3_engines, key)
+        raise RuntimeError(f"pyttsx3 failed: {exc}") from exc
 
     return text
 
