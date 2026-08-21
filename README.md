@@ -85,6 +85,9 @@ textrun --list-profiles
 textrun --gui
 textrun -p wayland --gui
 
+# Daemon-like: wait for global shortcuts only, no window
+textrun --shortcuts
+
 # Verbose logging
 textrun -v -p wayland
 ```
@@ -240,6 +243,10 @@ Features:
 - **Profile selector** — switch between profiles
 - **Region picker** — click and drag to select capture area
 - **Backend reorder** — drag and drop to change fallback order
+
+Headless variant: `textrun --shortcuts` registers the global shortcuts
+(`capture_shortcut`, `capture_shortcut_stop`) and waits without showing a
+window; captures run with the selected profile's saved config.
 - **Copy command** — copies `textrun -p <profile>` to clipboard
 - **Save config** — writes settings to `~/.config/textrun/config.toml`
 

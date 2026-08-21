@@ -11,6 +11,7 @@ Features:
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 
 from PySide6.QtCore import Qt, Signal
@@ -530,4 +531,36 @@ def run_gui(config: Config | None = None) -> None:
     app = QApplication.instance() or QApplication([])
     window = MainWindow(config)
     window.show()
+    app.exec()
+
+
+def run_shortcuts_daemon(config: Config | None = None) -> None:
+    """Run app-hidden: register global shortcuts and wait for them.
+
+    Shortcut-triggered captures run with fresh config each time. Exit
+    with Ctrl+C or kill the process.
+    """
+    import signal
+
+    from textrun.gui.shortcuts import HAS_PORTAL, HAS_PYNPUT
+
+    if not (HAS_PORTAL or HAS_PYNPUT):
+        print(
+            "No shortcut backend available.\n"
+            "Install it with: pip install 'textrun[shortcuts]'",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Restore default Ctrl+C behavior inside the Qt exec loop
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    app = QApplication.instance() or QApplication([])
+    MainWindow(config)  # never shown; sets up the shortcut bridge
+    logger.info(
+        "Shortcuts daemon waiting (start: %s, stop: %s)",
+        config.get("capture_shortcut", "") if config else "?",
+        config.get("capture_shortcut_stop", "") if config else "?",
+    )
+    print("textrun shortcuts daemon running — press Ctrl+C to quit", flush=True)
     app.exec()

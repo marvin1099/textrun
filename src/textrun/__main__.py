@@ -76,6 +76,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Launch the configuration GUI",
     )
     parser.add_argument(
+        "--shortcuts",
+        action="store_true",
+        help=("Daemon-like: register the global shortcuts and wait, no window shown"),
+    )
+    parser.add_argument(
         "--region",
         type=parse_region,
         default=None,
@@ -119,9 +124,9 @@ def main(argv: list[str] | None = None) -> None:
     setup_logging(args.verbose)
     profile = args.profile or detect_profile()
 
-    if args.gui:
+    if args.gui or args.shortcuts:
         try:
-            from textrun.gui.main_window import run_gui
+            from textrun.gui.main_window import run_gui, run_shortcuts_daemon
         except ImportError:
             print(
                 "PySide6 is required for the GUI.\n"
@@ -130,7 +135,10 @@ def main(argv: list[str] | None = None) -> None:
             )
             sys.exit(1)
         config = load_config(args.config, profile=profile)
-        run_gui(config)
+        if args.shortcuts:
+            run_shortcuts_daemon(config)
+        else:
+            run_gui(config)
         sys.exit(0)
 
     if args.list_profiles:
