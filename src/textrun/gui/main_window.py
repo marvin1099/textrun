@@ -96,6 +96,7 @@ class MainWindow(QMainWindow):
         self._backend_widgets: dict[str, BackendOrderWidget] = {}
         self._shortcut_bridge = None
         self._capture_running = False
+        self._pipeline = None
 
         self.setWindowTitle("textrun - Text Reader Config")
         self.setMinimumSize(600, 700)
@@ -204,6 +205,10 @@ class MainWindow(QMainWindow):
         btn_capture.clicked.connect(self._start_capture)
         bottom_layout.addWidget(btn_capture)
 
+        btn_stop = QPushButton("Stop Capture")
+        btn_stop.clicked.connect(self._stop_capture)
+        bottom_layout.addWidget(btn_stop)
+
         btn_copy = QPushButton("Copy Start Command")
         btn_copy.clicked.connect(self._copy_command)
         bottom_layout.addWidget(btn_copy)
@@ -222,10 +227,11 @@ class MainWindow(QMainWindow):
 
         self.capture_finished.connect(self._on_capture_finished)
 
-        # Global shortcut to start capturing (Wayland portal / pynput)
+        # Global shortcuts to start/stop capturing (portal / pynput)
         trigger = self.config.get("capture_shortcut", "")
-        if trigger:
-            self._setup_global_shortcut(trigger)
+        stop_trigger = self.config.get("capture_shortcut_stop", "")
+        if trigger or stop_trigger:
+            self._setup_global_shortcut(trigger, stop_trigger)
 
     def _populate_profiles(self) -> None:
         self.profile_combo.clear()
@@ -353,20 +359,27 @@ class MainWindow(QMainWindow):
             )
         return monitors or None
 
-    def _setup_global_shortcut(self, trigger: str) -> None:
+    def _setup_global_shortcut(self, trigger: str, stop_trigger: str = "") -> None:
         from textrun.gui.shortcuts import GlobalShortcutBridge
 
-        bridge = GlobalShortcutBridge(
-            "org.textrun.Textrun",
-            [
+        shortcuts = []
+        if trigger:
+            shortcuts.append(
                 {
                     "id": "start-capture",
                     "description": "Start textrun text capture",
                     "trigger": trigger,
                 }
-            ],
-            parent=self,
-        )
+            )
+        if stop_trigger:
+            shortcuts.append(
+                {
+                    "id": "stop-capture",
+                    "description": "Stop textrun text capture",
+                    "trigger": stop_trigger,
+                }
+            )
+        bridge = GlobalShortcutBridge("org.textrun.Textrun", shortcuts, parent=self)
         bridge.activated.connect(self._on_shortcut_activated)
         bridge.registered.connect(self._on_shortcuts_registered)
         bridge.failed.connect(
@@ -387,6 +400,8 @@ class MainWindow(QMainWindow):
     def _on_shortcut_activated(self, shortcut_id: str) -> None:
         if shortcut_id == "start-capture":
             self._start_capture()
+        elif shortcut_id == "stop-capture":
+            self._stop_capture()
 
     def _start_capture(self) -> None:
         if self._capture_running:
@@ -403,16 +418,24 @@ class MainWindow(QMainWindow):
         self._capture_running = True
         self.statusBar().showMessage(f"Capturing (profile: {profile})...", 0)
 
+        self._pipeline = Pipeline(config)
+
         def work():
             ok = False
             try:
-                text = Pipeline(config).run()
+                text = self._pipeline.run()
                 ok = bool(text.strip())
             except Exception:
                 logger.exception("Capture failed")
             self.capture_finished.emit(ok)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _stop_capture(self) -> None:
+        if not self._capture_running or self._pipeline is None:
+            return
+        self._pipeline.stop()
+        self.statusBar().showMessage("Stopping capture...", 3000)
 
     def _on_capture_finished(self, ok: bool) -> None:
         self._capture_running = False

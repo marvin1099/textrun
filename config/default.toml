@@ -29,6 +29,8 @@ tts_volume = 100
 # Wayland uses the global-shortcuts portal; X11/Win/Mac use pynput.
 # The compositor may show a dialog to confirm or change the binding.
 capture_shortcut = "CTRL+ALT+X"
+# Global shortcut to stop a running capture early (text read so far is kept)
+capture_shortcut_stop = "CTRL+ALT+Z"
 
 # ── Screenshot ───────────────────────────────────────────────
 [global.screenshot]

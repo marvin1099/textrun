@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import shutil
-import time
+import threading
 from pathlib import Path
 
 from textrun.backends import audio, ocr, screenshot, scroll, tts
@@ -19,9 +19,12 @@ logger = logging.getLogger(__name__)
 class Pipeline:
     """Orchestrates the full textrun pipeline."""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, cancel_event: threading.Event | None = None):
         self.config = config
         self.ctx = config.build_context()
+        # Set externally (or via stop()) to stop the capture loop; text
+        # gathered so far is still stitched and read out.
+        self.cancel_event = cancel_event or threading.Event()
         # Per-run record of failed backends so we don't retry them every attempt
         self._failed: dict[str, set[str]] = {
             "screenshot": set(),
@@ -30,6 +33,10 @@ class Pipeline:
             "tts": set(),
             "audio": set(),
         }
+
+    def stop(self) -> None:
+        """Request cancellation of a running capture."""
+        self.cancel_event.set()
 
     def _inject_region_backend(self, ss_cfg: dict, ctx: dict) -> dict:
         """Inject grim-region backend at the front of the screenshot chain."""
@@ -115,6 +122,9 @@ class Pipeline:
         logger.info("Starting capture loop (max %d attempts)", max_attempts)
 
         while attempt < max_attempts:
+            if self.cancel_event.is_set():
+                logger.info("Capture cancelled by request")
+                break
             attempt += 1
             logger.info("--- Attempt %d/%d ---", attempt, max_attempts)
 
@@ -206,10 +216,12 @@ class Pipeline:
                 logger.error("Scroll failed: %s", scroll_result.error)
                 break
 
-            # 6. Wait for content to settle
+            # 6. Wait for content to settle (interruptible by stop request)
             delay = self.ctx.get("scroll_delay", 1.0)
             logger.debug("Waiting %.1fs for scroll", delay)
-            time.sleep(delay)
+            if self.cancel_event.wait(delay):
+                logger.info("Capture cancelled during settle wait")
+                break
 
         logger.info("Capture loop finished after %d attempts", attempt)
 
