@@ -1,4 +1,4 @@
-"""Tests for textrun.diff — image comparison."""
+"""Tests for textrun.diff: image comparison."""
 
 from __future__ import annotations
 

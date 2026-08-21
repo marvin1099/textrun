@@ -1,4 +1,4 @@
-"""Tests for textrun.runner — backends and chain fallback."""
+"""Tests for textrun.runner: backends and chain fallback."""
 
 from __future__ import annotations
 

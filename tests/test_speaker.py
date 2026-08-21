@@ -1,4 +1,4 @@
-"""Tests for textrun.speaker — live TTS speakers."""
+"""Tests for textrun.speaker: live TTS speakers."""
 
 from __future__ import annotations
 

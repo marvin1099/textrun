@@ -639,5 +639,5 @@ def run_shortcuts_daemon(config: Config | None = None) -> None:
         config.get("capture_shortcut", "") if config else "?",
         config.get("capture_shortcut_stop", "") if config else "?",
     )
-    print("textrun shortcuts daemon running — press Ctrl+C to quit", flush=True)
+    print("textrun shortcuts daemon running, press Ctrl+C to quit", flush=True)
     app.exec()

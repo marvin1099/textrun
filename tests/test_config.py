@@ -1,4 +1,4 @@
-"""Tests for textrun.config — loading, merging, profile inheritance."""
+"""Tests for textrun.config: loading, merging, profile inheritance."""
 
 from __future__ import annotations
 

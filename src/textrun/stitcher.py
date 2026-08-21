@@ -112,8 +112,8 @@ def find_frame_offset(
 ) -> int | None:
     """Find offset o where cur[k] corresponds to prev[o + k], else None.
 
-    Uses the largest exact matching block of normalized lines, which —
-    unlike positional pairing — tolerates inserted/dropped blank lines
+    Uses the largest exact matching block of normalized lines, which
+    (unlike positional pairing) tolerates inserted/dropped blank lines
     and other OCR instability between frames.
     """
     if not prev or not cur:

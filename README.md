@@ -9,18 +9,18 @@ Captures screen content via screenshots, extracts text with OCR, and reads it al
 
 ## Features
 
-- **OCR from screen** — capture any region or full screen, extract text
-- **Auto-scroll** — scrolls and re-captures until no new content appears
-- **Text stitching** — deduplicates overlapping OCR frames into clean text
-- **TTS output** — reads extracted text aloud via system TTS or command fallback
-- **Live reading** — text is spoken while still capturing (`tts.live`), streaming or chunked
-- **Configurable backends** — every step (screenshot, scroll, OCR, TTS, audio) is swappable
-- **Global shortcuts** — start and stop captures system-wide while the GUI or `--shortcuts` daemon runs (`capture_shortcut`, `capture_shortcut_stop`; Wayland global-shortcuts portal or pynput on X11/Win/Mac)
-- **Mixed-DPI aware** — pixel-accurate captures across monitors with different scales
-- **Chain fallback** — if a backend fails, the next in chain is tried automatically
-- **Profiles** — per-app settings (Firefox, games, terminals) with inheritance from global
-- **GUI** — PySide6 config manager with region picker, profile editor, backend reorder
-- **Wayland support** — dotool/ydotool for scroll, grim for screenshots, speech-dispatcher for TTS
+- **OCR from screen** capture any region or full screen, extract text
+- **Auto-scroll** scrolls and re-captures until no new content appears
+- **Text stitching** deduplicates overlapping OCR frames into clean text
+- **TTS output** reads extracted text aloud via system TTS or command fallback
+- **Live reading** text is spoken while still capturing (`tts.live`), streaming or chunked
+- **Configurable backends** every step (screenshot, scroll, OCR, TTS, audio) is swappable
+- **Global shortcuts** start and stop captures system-wide while the GUI or `--shortcuts` daemon runs (`capture_shortcut`, `capture_shortcut_stop`; Wayland global-shortcuts portal or pynput on X11/Win/Mac)
+- **Mixed-DPI aware** pixel-accurate captures across monitors with different scales
+- **Chain fallback** if a backend fails, the next in chain is tried automatically
+- **Profiles** per-app settings (Firefox, games, terminals) with inheritance from global
+- **GUI** PySide6 config manager with region picker, profile editor, backend reorder
+- **Wayland support** dotool/ydotool for scroll, grim for screenshots, speech-dispatcher for TTS
 
 ## Installation
 
@@ -251,31 +251,31 @@ scale = 1.5
 
 `region` uses logical desktop coordinates; `monitors` records each
 monitor's layout and scale so crops stay correct on mixed-DPI setups.
-Both are written by the GUI region picker — set them by hand only if you
+Both are written by the GUI region picker, set them by hand only if you
 must.
 
 ## GUI
 
-Ships with PySide6 as a core dependency — no extra install needed.
+Ships with PySide6 as a core dependency, no extra install needed.
 
 ```bash
 textrun --gui
 ```
 
 Features:
-- **Profile selector** — switch between profiles
-- **Region picker** — click and drag to select capture area
-- **Backend reorder** — drag and drop to change fallback order
-- **Start/Stop buttons + global shortcuts** — capture without touching the CLI
-- **Copy command** — copies `textrun -p <profile>` to clipboard
-- **Save config** — writes settings to `~/.config/textrun/config.toml`
+- **Profile selector** switch between profiles
+- **Region picker** click and drag to select capture area
+- **Backend reorder** drag and drop to change fallback order
+- **Start/Stop buttons + global shortcuts** capture without touching the CLI
+- **Copy command** copies `textrun -p <profile>` to clipboard
+- **Save config** writes settings to `~/.config/textrun/config.toml`
 
 Headless variant: `textrun --shortcuts` registers the global shortcuts
 (`capture_shortcut`, `capture_shortcut_stop`) and waits without showing a
 window; captures run with the selected profile's saved config.
 
 Tip: run `textrun --install-desktop` once. The Wayland global-shortcuts
-portal attributes shortcuts to the launching app — started from a
+portal attributes shortcuts to the launching app, started from a
 terminal they appear under e.g. "Konsole"; with the desktop entry
 installed and textrun launched from the app menu, they register under
 "textrun" with its own icon.
@@ -330,8 +330,8 @@ installed and textrun launched from the app menu, they register under
 `tts_volume` (percent, default 100) is set in `[global]` and inherited by
 profiles. It reaches backends as template placeholders:
 
-- `{tts_volume}` — percent, for ffplay (`-volume`) and mpv (`--volume=`)
-- `{tts_volume_pa}` — linear 0–65536, for paplay (`--volume=`) and pactl
+- `{tts_volume}` percent, for ffplay (`-volume`) and mpv (`--volume=`)
+- `{tts_volume_pa}` linear 0–65536, for paplay (`--volume=`) and pactl
 
 The piper-stream player and the mpv/ffplay audio backends use these by
 default. Native TTS engines (speechd, pyttsx3) and playsound3 ignore it.
@@ -348,7 +348,7 @@ live_queue_chunks = true  # see below
 ```
 
 - **Streaming TTS** (`piper-stream`): synthesis and playback run as a
-  continuous pipeline — words come out as lines are confirmed stable.
+  continuous pipeline words come out as lines are confirmed stable.
 - **Chunked TTS** (all other backends): confirmed text is queued and
   spoken chunk-by-chunk; `live_queue_chunks` controls whether chunks are
   pre-synthesized ahead of playback.

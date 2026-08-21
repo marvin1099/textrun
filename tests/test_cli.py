@@ -1,4 +1,4 @@
-"""Tests for textrun.__main__ — CLI argument parsing."""
+"""Tests for textrun.__main__: CLI argument parsing."""
 
 from __future__ import annotations
 

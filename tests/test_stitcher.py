@@ -1,4 +1,4 @@
-"""Tests for textrun.stitcher — text deduplication and stitching."""
+"""Tests for textrun.stitcher: text deduplication and stitching."""
 
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ class TestEdgeLines:
         assert any("only" in line for line in out)
 
     def test_deep_overlap_small_scrolls(self):
-        # Each frame advances only 3 lines but overlaps 12 deep —
+        # Each frame advances only 3 lines but overlaps 12 deep,
         # sequential tail-stitching would fail here
         base = [f"sentence {i} of the document" for i in range(1, 41)]
         frames = ["\n".join(base[start : start + 15]) for start in range(0, 28, 3)]

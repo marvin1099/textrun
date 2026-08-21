@@ -1,4 +1,4 @@
-"""Tests for textrun.monitors — mixed-DPI geometry math."""
+"""Tests for textrun.monitors: mixed-DPI geometry math."""
 
 from __future__ import annotations
 

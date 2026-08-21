@@ -1,4 +1,4 @@
-"""Tests for textrun.desktop — desktop entry installation."""
+"""Tests for textrun.desktop: desktop entry installation."""
 
 from __future__ import annotations
 

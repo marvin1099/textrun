@@ -56,7 +56,7 @@ class Pipeline:
         chain = ss_cfg.get("chain", [])
         backends = ss_cfg.get("backends", {})
         # Replace the plain grim entry (full-screen only) with the region
-        # variant instead of forcing it to the front — grim never works on
+        # variant instead of forcing it to the front; grim never works on
         # KWin, so it must not jump ahead of working backends.
         if "grim" in chain:
             chain[chain.index("grim")] = "grim-region"
@@ -256,7 +256,7 @@ class Pipeline:
         )
         logger.debug("Final text:\n%s", final_text)
 
-        # 8. TTS — cancelled runs stop reading instead of finishing it
+        # 8. TTS: cancelled runs stop reading instead of finishing it
         cancelled = self.cancel_event.is_set()
         flushed_tail = self._finish_live_speakers(
             speaker, chunk_speaker, live_stitcher, cancelled
@@ -291,7 +291,7 @@ class Pipeline:
 
         Cancelled runs are silenced immediately (stream killed, queued
         chunks dropped); normal runs first receive the stitcher's
-        held-back tail — capture is over, so no frame will correct it
+        held-back tail: capture is over, so no frame will correct it
         anymore.
         """
         flushed_tail = False

@@ -1,4 +1,4 @@
-"""Tests for textrun.adapters — adapter functions."""
+"""Tests for textrun.adapters: adapter functions."""
 
 from __future__ import annotations
 

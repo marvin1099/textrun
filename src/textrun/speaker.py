@@ -6,7 +6,7 @@ playback starts while synthesis of later text is still running.
 
 ChunkSpeaker plays text chunks through the normal backend chain in a
 background thread, so capture continues while audio plays. Chunks are
-serialized, which introduces a short pause between them — this is the
+serialized, which introduces a short pause between them; this is the
 best any non-streaming backend can do.
 """
 

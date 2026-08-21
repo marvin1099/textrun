@@ -133,7 +133,7 @@ class StreamBackend(Backend):
         type: "stream"
         program: producer binary (generates audio on stdout)
         args: producer arguments
-        stdin: true/str — feed context text to producer's stdin
+        stdin: true/str feeds context text to producer's stdin
         player: consumer binary (reads audio from stdin)
         player_args: consumer arguments
     """
