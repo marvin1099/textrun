@@ -67,17 +67,28 @@ class BackendOrderWidget(QWidget):
         self.list_widget.setSelectionMode(
             self.list_widget.SelectionMode.SingleSelection
         )
-        self.list_widget.setFixedHeight(120)
+        self._max_list_height = 120
         self.layout.addWidget(self.list_widget)
 
         hint = QLabel("Drag to reorder. First = primary, last = fallback.")
         hint.setStyleSheet("color: #888; font-size: 11px;")
         self.layout.addWidget(hint)
 
+    def _update_list_height(self) -> None:
+        """Fit the list to its item count, capped at the previous max."""
+        lw = self.list_widget
+        row_h = lw.sizeHintForRow(0)
+        if row_h < 0:  # not laid out yet
+            row_h = lw.fontMetrics().height() + 8
+        count = max(lw.count(), 1)
+        height = min(count * row_h + 2 * lw.frameWidth() + 4, self._max_list_height)
+        lw.setFixedHeight(height)
+
     def set_backends(self, chain: list[str]) -> None:
         self.list_widget.clear()
         for name in chain:
             self.list_widget.addItem(name)
+        self._update_list_height()
 
     def get_backends(self) -> list[str]:
         return [
