@@ -10,7 +10,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-import toml
+import tomlkit
 
 logger = logging.getLogger(__name__)
 
@@ -49,19 +49,36 @@ def get_bundled_default_path() -> Path:
 
 
 def load_toml(path: Path) -> dict[str, Any]:
-    """Load a TOML file."""
+    """Load a TOML file, preserving comments and formatting.
+
+    tomlkit containers are dict/list subclasses, so the rest of the
+    codebase can treat the result as plain data.
+    """
     logger.debug("Loading config: %s", path)
-    return toml.load(path)
+    return tomlkit.loads(path.read_text(encoding="utf-8"))
+
+
+def _to_plain(value: Any) -> Any:
+    """Convert tomlkit containers to plain Python types (recursively).
+
+    Deepcopy breaks on tomlkit containers, so dicts/lists are rebuilt
+    manually; scalar items (str/int subclasses) copy safely.
+    """
+    if isinstance(value, dict):
+        return {key: _to_plain(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_to_plain(item) for item in value]
+    return deepcopy(value)
 
 
 def merge_dicts(base: dict, override: dict) -> dict:
     """Deep merge override into base. Override values win."""
-    result = deepcopy(base)
+    result = _to_plain(base)
     for key, value in override.items():
         if key in result and isinstance(result[key], dict) and isinstance(value, dict):
             result[key] = merge_dicts(result[key], value)
         else:
-            result[key] = deepcopy(value)
+            result[key] = _to_plain(value)
     return result
 
 

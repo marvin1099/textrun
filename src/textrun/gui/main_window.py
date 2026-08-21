@@ -511,14 +511,37 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Error", f"Failed to save: {exc}")
 
     def _write_config_file(self) -> Path:
-        """Serialize the in-memory config (trimmed) to config.toml."""
-        import toml
+        """Serialize the in-memory config (trimmed) to config.toml.
+
+        Uses tomlkit so comments and formatting in untouched parts of
+        the user's file survive.
+        """
+        import copy
+
+        import tomlkit
+        from tomlkit import TOMLDocument
 
         target_dir = get_config_dir()
         target_dir.mkdir(parents=True, exist_ok=True)
         target_file = target_dir / CONFIG_FILENAME
-        with open(target_file, "w") as f:
-            toml.dump(self._build_save_data(), f)
+
+        data = self._build_save_data()
+        doc = self.config._data
+        if isinstance(doc, TOMLDocument):
+            # Start from the loaded document (keeps its header comments),
+            # then swap in the trimmed sections
+            out = copy.deepcopy(doc)
+            for key in list(out.keys()):
+                if key not in data:
+                    del out[key]
+            for key, value in data.items():
+                out[key] = value
+            text = tomlkit.dumps(out)
+        else:
+            text = tomlkit.dumps(data)
+
+        with open(target_file, "w", encoding="utf-8") as f:
+            f.write(text)
         return target_file
 
     def _save_region_data(self, profile_data: dict) -> None:
@@ -548,7 +571,13 @@ class MainWindow(QMainWindow):
 
     def _build_save_data(self) -> dict:
         """Trimmed config for writing: global full, profiles as diffs only."""
-        save_data: dict = {"global": _trim_empty(self.config._data.get("global", {}))}
+        global_cfg = self.config._data.get("global", {})
+        trimmed_global = _trim_empty(global_cfg)
+        if trimmed_global == global_cfg:
+            # Nothing stripped: serialize the original object so tomlkit
+            # comments and formatting survive the round-trip
+            trimmed_global = global_cfg
+        save_data: dict = {"global": trimmed_global}
         for pname in self.config.list_profiles():
             if pname == "global":
                 continue

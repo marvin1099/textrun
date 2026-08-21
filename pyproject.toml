@@ -9,7 +9,7 @@ description = "Generalized Wayland-compatible text reader with OCR and TTS"
 requires-python = ">=3.11"
 license = "AGPL-3.0-only"
 dependencies = [
-    "toml>=0.10",
+    "tomlkit>=0.12",
     "Pillow>=11.0",
     "imagehash>=4.3",
     "playsound3>=3.0",

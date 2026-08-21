@@ -8,6 +8,13 @@ from textrun.gui.shortcuts import _to_pynput_combo
 
 class TestLastProfileState:
     @staticmethod
+    def _read_config(tmp_path):
+        import tomllib
+
+        p = tmp_path / "textrun" / "config.toml"
+        return tomllib.loads(p.read_text(encoding="utf-8"))
+
+    @staticmethod
     def _make_window(monkeypatch, tmp_path):
         import pytest
 
@@ -25,17 +32,14 @@ class TestLastProfileState:
         return MainWindow(Config(data, profile="global")), app
 
     def test_profile_switch_persists_key(self, monkeypatch, tmp_path):
-        import toml
-
         window, _ = self._make_window(monkeypatch, tmp_path)
         window._on_profile_changed("wayland")
 
-        config_file = tmp_path / "textrun" / "config.toml"
-        data = toml.load(config_file)
+        data = self._read_config(tmp_path)
         assert data["global"]["last_profile"] == "wayland"
 
     def test_restore_uses_saved_profile(self, monkeypatch, tmp_path):
-        import toml
+        import tomllib
 
         window, _ = self._make_window(monkeypatch, tmp_path)
         # Simulate a config.toml written by an earlier session
@@ -44,16 +48,15 @@ class TestLastProfileState:
         (cfg_dir / "config.toml").write_text(
             '[global]\nlast_profile = "wayland"\n', encoding="utf-8"
         )
-        assert toml.load(cfg_dir / "config.toml")["global"]["last_profile"] == "wayland"
+        saved = tomllib.loads((cfg_dir / "config.toml").read_text(encoding="utf-8"))
+        assert saved["global"]["last_profile"] == "wayland"
 
     def test_save_config_preserves_last_profile(self, monkeypatch, tmp_path):
-        import toml
-
         window, _ = self._make_window(monkeypatch, tmp_path)
         window._on_profile_changed("wayland")
         window._save_config()
 
-        data = toml.load(tmp_path / "textrun" / "config.toml")
+        data = self._read_config(tmp_path)
         assert data["global"]["last_profile"] == "wayland"
         assert data["profiles"]["wayland"]["inherits"] == "global"
 
@@ -63,6 +66,34 @@ class TestLastProfileState:
         data = {"global": {"scroll_amount": 3, "last_profile": "wayland"}}
         ctx = Config(data, profile="global").build_context()
         assert "last_profile" not in ctx
+
+    def test_save_preserves_comments(self, monkeypatch, tmp_path):
+        import pytest
+
+        qtwidgets = pytest.importorskip("PySide6.QtWidgets")
+        monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        cfg_dir = tmp_path / "textrun"
+        cfg_dir.mkdir(exist_ok=True)
+        (cfg_dir / "config.toml").write_text(
+            "# my hand-written note\n[global]\nscroll_amount = 5  # trailing\n",
+            encoding="utf-8",
+        )
+        # Real flow: window built on a config loaded from disk
+        from textrun.config import load_config
+        from textrun.gui.main_window import MainWindow
+
+        qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
+        window = MainWindow(load_config())
+        window._save_config()
+
+        text = (cfg_dir / "config.toml").read_text(encoding="utf-8")
+        assert "# my hand-written note" in text
+        assert "# trailing" in text
+        import tomllib
+
+        data = tomllib.loads(text)
+        assert data["global"]["scroll_amount"] == window.scroll_spin.value()
 
 
 class TestApplyAppIcon:

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
-import toml
+import tomlkit
 
 from textrun.config import (
     Config,
@@ -16,9 +17,12 @@ from textrun.config import (
 
 def write_toml(tmp: Path, name: str, data: dict) -> Path:
     p = tmp / name
-    with open(p, "w") as f:
-        toml.dump(data, f)
+    p.write_text(tomlkit.dumps(data), encoding="utf-8")
     return p
+
+
+def read_toml(p: Path) -> dict:
+    return tomllib.loads(p.read_text(encoding="utf-8"))
 
 
 class TestMergeDicts:
@@ -128,12 +132,10 @@ class TestConfig:
     def test_bundled_default_places_tts_volume_globally(self):
         import pathlib
 
-        import toml
-
         import textrun.config
 
         p = pathlib.Path(textrun.config.__file__).parent / "config" / "default.toml"
-        data = toml.load(p)
+        data = read_toml(p)
         assert "tts_volume" in data["global"]
         assert "tts_volume" not in data["global"].get("tts", {})
 
