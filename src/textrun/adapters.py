@@ -78,15 +78,16 @@ def pyscreenshot_capture(context: dict[str, Any]) -> str:
     # unreliable on Wayland (positioning ignored, cutout centered).
     img = ImageGrab.grab()
     if region:
-        x, y, w, h = region["x"], region["y"], region["width"], region["height"]
-        # Region stored in logical coords from GUI; scale to native pixels
-        scale = region.get("scale", 1.0)
-        x, y, w, h = (
-            int(x * scale),
-            int(y * scale),
-            int(w * scale),
-            int(h * scale),
-        )
+        # Region is stored in logical coords (GUI). Compute the scale from
+        # the captured image vs. the saved logical screen size; without
+        # screen_size info (e.g. CLI --region) coords are taken as-is.
+        screen_size = context.get("screen_size") or {}
+        logical_width = screen_size.get("logical_width")
+        scale = img.width / logical_width if logical_width else 1.0
+        x = int(region["x"] * scale)
+        y = int(region["y"] * scale)
+        w = int(region["width"] * scale)
+        h = int(region["height"] * scale)
         img = img.crop((x, y, x + w, y + h))
     img.save(output_path)
     return output_path

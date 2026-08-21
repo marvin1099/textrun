@@ -254,13 +254,6 @@ class MainWindow(QMainWindow):
         self.hide()
         self._selector.start()
 
-    def _device_pixel_ratio(self) -> float:
-        """Return the primary screen's device pixel ratio (1.0 = unscaled)."""
-        screen = QApplication.primaryScreen()
-        if screen is not None:
-            return float(screen.devicePixelRatio())
-        return 1.0
-
     def _on_region_selected(self, rect) -> None:
         self._region = (rect.x(), rect.y(), rect.width(), rect.height())
         self._update_region_label()
@@ -342,14 +335,19 @@ class MainWindow(QMainWindow):
 
             if self._region:
                 x, y, w, h = self._region
-                scale = self._device_pixel_ratio()
-                profile_data["region"] = {
-                    "x": x,
-                    "y": y,
-                    "width": w,
-                    "height": h,
-                    "scale": scale,
-                }
+                profile_data["region"] = {"x": x, "y": y, "width": w, "height": h}
+                # Save logical and real screen size so the scale can be
+                # computed automatically at capture time.
+                screen = QApplication.primaryScreen()
+                if screen is not None:
+                    geo = screen.geometry()
+                    dpr = screen.devicePixelRatio()
+                    profile_data["screen_size"] = {
+                        "logical_width": geo.width(),
+                        "logical_height": geo.height(),
+                        "real_width": round(geo.width() * dpr),
+                        "real_height": round(geo.height() * dpr),
+                    }
 
             for section, widget in self._backend_widgets.items():
                 chain = widget.get_backends()

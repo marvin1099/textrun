@@ -76,7 +76,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=parse_region,
         default=None,
         metavar="X,Y,W,H",
-        help="Screen region to capture (e.g. 100,200,800,600)",
+        help=(
+            "Screen region to capture in real screen pixels "
+            "(e.g. 100,200,800,600). Note: the GUI saves logical coords plus "
+            "screen sizes and scales automatically; CLI coords are used as-is."
+        ),
     )
     parser.add_argument(
         "--no-tts",

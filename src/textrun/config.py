@@ -215,6 +215,9 @@ class Config:
             ctx["region_str"] = (
                 f"{region['x']},{region['y']} {region['width']}x{region['height']}"
             )
+        screen_size = self.get("screen_size")
+        if screen_size:
+            ctx["screen_size"] = screen_size
         ctx.update(overrides)
         return ctx
 
