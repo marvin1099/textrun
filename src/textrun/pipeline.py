@@ -82,8 +82,14 @@ class Pipeline:
 
             # 1. Capture screenshot
             ss_cfg = self.config.get_section("screenshot")
-            # If region is set, inject grim-region backend into chain
-            if ctx.get("region") and "grim-region" not in ss_cfg.get("backends", {}):
+            # If region is set, inject grim-region backend into chain.
+            # Skip injection once it has failed in this run (e.g. grim not
+            # installed) so the fallback chain runs without the noise.
+            if (
+                ctx.get("region")
+                and "grim-region" not in ss_cfg.get("backends", {})
+                and "grim-region" not in self._failed["screenshot"]
+            ):
                 ss_cfg = self._inject_region_backend(ss_cfg, ctx)
             result = screenshot.capture(ss_cfg, ctx, skip=self._failed["screenshot"])
             if not result.success:

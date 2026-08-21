@@ -19,6 +19,10 @@ def setup_logging(verbose: bool = False) -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
+    # Third-party libs probe multiple backends internally and log every
+    # failed probe (with tracebacks) at DEBUG. That is noise for us.
+    for name in ("pyscreenshot", "easyprocess", "PIL", "pyautogui", "pyscreeze"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def parse_region(value: str) -> tuple[int, int, int, int]:
