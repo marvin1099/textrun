@@ -31,6 +31,25 @@ class TestFindOverlap:
         # "foo bar" vs "foo baz" differ → overlap = 0
         assert find_overlap(a, b) == 0
 
+    def test_ocr_noise_in_overlap(self):
+        # One badly recognized line must not break the whole merge
+        a = [f"sentence number {i} with words" for i in range(1, 11)]
+        b = list(a[3:])
+        b[2] = "s3nt3nc3 numb3r 6 w1th w0rds"
+        b += ["brand new line one", "brand new line two"]
+        assert find_overlap(a, b) == 7
+
+    def test_repetitive_lines_correct_offset(self):
+        # Shifted alignments of near-identical lines must not win
+        a = [f"Item {i}: value" for i in range(1, 21)]
+        b = a[4:] + ["Item 21: value", "Item 22: value"]
+        assert find_overlap(a, b) == 16
+
+    def test_blank_line_boundary_absorbed(self):
+        a = ["one", "two", "three", "four"]
+        b = ["", "three", "four", "five"]
+        assert find_overlap(a, b) == 3
+
 
 class TestDeduplicateLines:
     def test_empty_new(self):
@@ -88,3 +107,18 @@ class TestStitchText:
     def test_empty_frames(self):
         assert stitch_text([]) == ""
         assert stitch_text(["", ""]) == ""
+
+    def test_noisy_scroll_stitch(self):
+        # Simulates scrolled frames where OCR mangles some overlap lines
+        lines = [
+            f"The quick brown fox jumps over lazy dog number {i}" for i in range(1, 21)
+        ]
+        tail = [
+            f"Completely new sentence appearing at position {i}" for i in range(21, 25)
+        ]
+        f2_lines = list(lines[4:])
+        f2_lines[3] = "Th3 qu1ck br0wn f0x jump5 0ver 1azy d0g numb3r 8"
+        result = stitch_text(["\n".join(lines), "\n".join(f2_lines + tail)])
+        out = result.splitlines()
+        assert len(out) == 24
+        assert out.count("The quick brown fox jumps over lazy dog number 5") == 1
