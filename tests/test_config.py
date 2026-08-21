@@ -125,6 +125,18 @@ class TestConfig:
         ctx = Config({"global": {"tts_volume": 500}}).build_context()
         assert ctx["tts_volume_pa"] == 65536
 
+    def test_bundled_default_places_tts_volume_globally(self):
+        import pathlib
+
+        import toml
+
+        import textrun.config
+
+        p = pathlib.Path(textrun.config.__file__).parent / "config" / "default.toml"
+        data = toml.load(p)
+        assert "tts_volume" in data["global"]
+        assert "tts_volume" not in data["global"].get("tts", {})
+
     def test_list_profiles(self):
         data = {
             "global": {},

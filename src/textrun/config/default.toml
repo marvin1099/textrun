@@ -21,6 +21,10 @@ language = "eng"
 output_dir = "/tmp/textrun"
 piper_model = "/usr/share/piper-voices/en/en_US/amy/medium/en_US-amy-medium.onnx"
 piper_rate = 22050
+# TTS volume in percent (100 = normal). Applied by players that support
+# it: {tts_volume} (percent, ffplay/mpv) or {tts_volume_pa}
+# (linear 0-65536, paplay/pactl). Native TTS engines ignore it.
+tts_volume = 100
 
 # ── Screenshot ───────────────────────────────────────────────
 [global.screenshot]
@@ -112,10 +116,6 @@ chain = ["speechd", "pyttsx3", "piper-stream", "piper", "espeak-ng"]
 # wait until capture finishes.
 live = false
 live_queue_chunks = true
-# TTS volume in percent (100 = normal). Applied by players that support
-# it: {tts_volume} (percent, ffplay/mpv) or {tts_volume_pa}
-# (linear 0-65536, paplay/pactl). Native TTS engines ignore it.
-tts_volume = 100
 
 [global.tts.backends.speechd]
 type = "adapter"
