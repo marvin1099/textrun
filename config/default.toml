@@ -11,6 +11,9 @@
 
 # ── Global defaults ──────────────────────────────────────────
 [global]
+# Profile selected in the last GUI session (managed automatically,
+# restores on GUI start). Not used by CLI captures.
+# last_profile = "wayland"
 scroll_amount = 3
 scroll_delay = 1.0
 max_scroll_attempts = 50

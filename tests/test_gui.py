@@ -32,7 +32,7 @@ class TestLastProfileState:
 
         config_file = tmp_path / "textrun" / "config.toml"
         data = toml.load(config_file)
-        assert data["last_profile"] == "wayland"
+        assert data["global"]["last_profile"] == "wayland"
 
     def test_restore_uses_saved_profile(self, monkeypatch, tmp_path):
         import toml
@@ -42,9 +42,9 @@ class TestLastProfileState:
         cfg_dir = tmp_path / "textrun"
         cfg_dir.mkdir(exist_ok=True)
         (cfg_dir / "config.toml").write_text(
-            'last_profile = "wayland"\n[global]\n', encoding="utf-8"
+            '[global]\nlast_profile = "wayland"\n', encoding="utf-8"
         )
-        assert toml.load(cfg_dir / "config.toml")["last_profile"] == "wayland"
+        assert toml.load(cfg_dir / "config.toml")["global"]["last_profile"] == "wayland"
 
     def test_save_config_preserves_last_profile(self, monkeypatch, tmp_path):
         import toml
@@ -54,8 +54,15 @@ class TestLastProfileState:
         window._save_config()
 
         data = toml.load(tmp_path / "textrun" / "config.toml")
-        assert data["last_profile"] == "wayland"
+        assert data["global"]["last_profile"] == "wayland"
         assert data["profiles"]["wayland"]["inherits"] == "global"
+
+    def test_last_profile_not_in_backend_context(self, monkeypatch, tmp_path):
+        from textrun.config import Config
+
+        data = {"global": {"scroll_amount": 3, "last_profile": "wayland"}}
+        ctx = Config(data, profile="global").build_context()
+        assert "last_profile" not in ctx
 
 
 class TestApplyAppIcon:

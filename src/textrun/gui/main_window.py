@@ -137,9 +137,9 @@ class MainWindow(QMainWindow):
 
         self.capture_finished.connect(self._on_capture_finished)
 
-        # Restore the profile selected in the last GUI session (stored as
-        # a top-level key in config.toml)
-        last = self.config._data.get("last_profile")
+        # Restore the profile selected in the last GUI session (kept in
+        # the [global] section of config.toml)
+        last = self.config._data.get("global", {}).get("last_profile")
         if last and self.profile_combo.findText(last) >= 0:
             self.profile_combo.setCurrentText(last)
 
@@ -268,7 +268,7 @@ class MainWindow(QMainWindow):
         self.profile_combo.setCurrentIndex(idx)
 
     def _on_profile_changed(self, name: str) -> None:
-        self.config._data["last_profile"] = name
+        self.config._data.setdefault("global", {})["last_profile"] = name
         # Reload config for this profile from in-memory data
         self.config = Config(self.config._data, profile=name)
         try:
@@ -548,10 +548,7 @@ class MainWindow(QMainWindow):
 
     def _build_save_data(self) -> dict:
         """Trimmed config for writing: global full, profiles as diffs only."""
-        save_data: dict = {}
-        if "last_profile" in self.config._data:
-            save_data["last_profile"] = self.config._data["last_profile"]
-        save_data["global"] = _trim_empty(self.config._data.get("global", {}))
+        save_data: dict = {"global": _trim_empty(self.config._data.get("global", {}))}
         for pname in self.config.list_profiles():
             if pname == "global":
                 continue
