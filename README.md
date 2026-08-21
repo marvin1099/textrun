@@ -401,7 +401,3 @@ uv pip install "textrun[screenshots-pyscreenshot]"  # pyscreenshot
 
 PySide6 (GUI), Pillow, imagehash and playsound3 are core dependencies
 and always installed.
-
-## License
-
-[AGPL-3.0](LICENSE)
