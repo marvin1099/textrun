@@ -13,7 +13,6 @@ from __future__ import annotations
 import logging
 import sys
 import threading
-from pathlib import Path
 
 from PySide6.QtCore import QByteArray, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
@@ -40,6 +39,7 @@ from textrun.config import (
     _trim_empty,
     detect_profile,
     get_config_dir,
+    get_config_file,
     load_config,
     trim_profile,
 )
@@ -47,33 +47,28 @@ from textrun.gui.region_selector import QtRegionSelector, select_region
 
 logger = logging.getLogger(__name__)
 
-STATE_FILENAME = "gui_state.toml"
-
-
-def _state_file() -> Path:
-    return get_config_dir() / STATE_FILENAME
-
-
-def load_last_profile() -> str | None:
-    """Return the profile selected in the last GUI session, if any."""
-    import toml
-
-    try:
-        data = toml.load(_state_file())
-    except (FileNotFoundError, toml.TomlDecodeError, OSError):
-        return None
-    name = data.get("gui", {}).get("last_profile")
-    return str(name) if name else None
-
 
 def save_last_profile(name: str) -> None:
-    """Persist the selected profile for the next GUI start."""
-    import toml
+    """Persist the selected profile as a top-level key in config.toml.
 
+    Edits only that one line so the rest of the user's file (comments,
+    ordering) stays untouched; a full rewrite would reformat everything.
+    """
+    import re
+
+    path = get_config_file()
+    line = f'last_profile = "{name}"'
     try:
-        _state_file().parent.mkdir(parents=True, exist_ok=True)
-        with open(_state_file(), "w") as f:
-            toml.dump({"gui": {"last_profile": name}}, f)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            text = path.read_text(encoding="utf-8")
+            new_text, n = re.subn(r"(?m)^last_profile\s*=.*$", line, text, count=1)
+            if not n:
+                # Top-level keys must precede all table headers -> prepend
+                new_text = f"{line}\n{text}"
+        else:
+            new_text = f"{line}\n"
+        path.write_text(new_text, encoding="utf-8")
     except OSError as exc:  # non-fatal: remembering is best-effort
         logger.debug("Could not save last profile: %s", exc)
 
@@ -167,8 +162,9 @@ class MainWindow(QMainWindow):
 
         self.capture_finished.connect(self._on_capture_finished)
 
-        # Restore the profile selected in the last GUI session
-        last = load_last_profile()
+        # Restore the profile selected in the last GUI session (stored as
+        # a top-level key in config.toml)
+        last = self.config._data.get("last_profile")
         if last and self.profile_combo.findText(last) >= 0:
             self.profile_combo.setCurrentText(last)
 
@@ -297,6 +293,7 @@ class MainWindow(QMainWindow):
         self.profile_combo.setCurrentIndex(idx)
 
     def _on_profile_changed(self, name: str) -> None:
+        self.config._data["last_profile"] = name
         save_last_profile(name)
         # Reload config for this profile from in-memory data
         self.config = Config(self.config._data, profile=name)
@@ -571,7 +568,10 @@ class MainWindow(QMainWindow):
 
     def _build_save_data(self) -> dict:
         """Trimmed config for writing: global full, profiles as diffs only."""
-        save_data: dict = {"global": _trim_empty(self.config._data.get("global", {}))}
+        save_data: dict = {}
+        if "last_profile" in self.config._data:
+            save_data["last_profile"] = self.config._data["last_profile"]
+        save_data["global"] = _trim_empty(self.config._data.get("global", {}))
         for pname in self.config.list_profiles():
             if pname == "global":
                 continue

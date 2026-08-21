@@ -7,29 +7,67 @@ from textrun.gui.shortcuts import _to_pynput_combo
 
 
 class TestLastProfileState:
-    def test_round_trip(self, monkeypatch, tmp_path):
+    def test_saves_into_config_toml(self, monkeypatch, tmp_path):
         import textrun.gui.main_window as mw
 
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-        assert mw.load_last_profile() is None  # nothing saved yet
-
         mw.save_last_profile("wayland")
-        assert mw.load_last_profile() == "wayland"
 
-    def test_missing_file_returns_none(self, monkeypatch, tmp_path):
-        import textrun.gui.main_window as mw
+        config_file = tmp_path / "textrun" / "config.toml"
+        assert config_file.is_file()
+        import toml
 
-        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "nonexistent"))
-        assert mw.load_last_profile() is None
+        data = toml.load(config_file)
+        assert data["last_profile"] == "wayland"
 
-    def test_corrupt_file_returns_none(self, monkeypatch, tmp_path):
+    def test_updates_existing_key_in_place(self, monkeypatch, tmp_path):
         import textrun.gui.main_window as mw
 
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
         cfg_dir = tmp_path / "textrun"
         cfg_dir.mkdir()
-        (cfg_dir / "gui_state.toml").write_text("not [valid toml", encoding="utf-8")
-        assert mw.load_last_profile() is None
+        original = "# my comment\n[global]\ntts_enabled = true\n"
+        (cfg_dir / "config.toml").write_text(original, encoding="utf-8")
+
+        mw.save_last_profile("x11")
+        text = (cfg_dir / "config.toml").read_text(encoding="utf-8")
+        # Key replaced in place; comments and tables untouched
+        assert 'last_profile = "x11"' in text
+        assert "# my comment" in text
+        assert "[global]" in text
+
+        mw.save_last_profile("global")
+        import toml
+
+        data = toml.load(cfg_dir / "config.toml")
+        assert data["last_profile"] == "global"
+        assert data["global"]["tts_enabled"] is True
+
+    def test_prepends_when_missing(self, monkeypatch, tmp_path):
+        import textrun.gui.main_window as mw
+
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        cfg_dir = tmp_path / "textrun"
+        cfg_dir.mkdir()
+        original = "[global]\ntts_enabled = true\n"
+        (cfg_dir / "config.toml").write_text(original, encoding="utf-8")
+
+        mw.save_last_profile("wayland")
+        import toml
+
+        data = toml.load(cfg_dir / "config.toml")
+        assert data["last_profile"] == "wayland"
+        assert data["global"]["tts_enabled"] is True
+
+    def test_creates_config_if_absent(self, monkeypatch, tmp_path):
+        import textrun.gui.main_window as mw
+
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        mw.save_last_profile("x11")
+        import toml
+
+        data = toml.load(tmp_path / "textrun" / "config.toml")
+        assert data["last_profile"] == "x11"
 
 
 class TestApplyAppIcon:
