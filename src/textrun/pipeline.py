@@ -244,7 +244,19 @@ class Pipeline:
 
         # 8. TTS — cancelled runs stop reading instead of finishing it
         cancelled = self.cancel_event.is_set()
+        flushed_tail = False
         if live_stitcher is not None:
+            if not cancelled:
+                # Capture is over: no frame will correct the tail anymore,
+                # so hand the held-back last lines to the speaker too
+                tail = live_stitcher.flush_tail()
+                if tail.strip() and (speaker is not None or chunk_speaker is not None):
+                    logger.info("Live: flushing %d held-back chars", len(tail))
+                    if speaker is not None:
+                        speaker.feed(tail)
+                    else:
+                        chunk_speaker.feed(tail)
+                    flushed_tail = True
             if speaker is not None:
                 if cancelled:
                     speaker.kill()
@@ -264,6 +276,7 @@ class Pipeline:
             and self.ctx.get("tts_enabled", True)
             and final_text.strip()
             and not played_live
+            and not flushed_tail
         ):
             # Batch path (or fallback when live playback never produced audio)
             tts_ctx = {**ctx, "text": final_text, "tts_output_path": tts_path}

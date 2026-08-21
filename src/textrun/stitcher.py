@@ -260,6 +260,7 @@ class LiveStitcher:
         total = max(self.positions[i] + len(f) for i, f in enumerate(self.frames))
         doc: list[str | None] = [None] * total
         strong = [False] * total
+        self.doc = doc
 
         def fill(frame_index: int, want_strong: bool) -> None:
             frame = self.frames[frame_index]
@@ -296,3 +297,16 @@ class LiveStitcher:
     @property
     def fed_chars(self) -> int:
         return self.fed
+
+    def flush_tail(self) -> str:
+        """Return all not-yet-confirmed text, including held-back lines.
+
+        Called when capture ends: edges and holdback no longer need
+        protection because no further frame will correct them.
+        """
+        doc = getattr(self, "doc", None) or []
+        delta_lines = [line if line is not None else "" for line in doc[self.fed :]]
+        self.fed = len(doc)
+        if not any(line.strip() for line in delta_lines):
+            return ""
+        return "\n".join(delta_lines) + "\n"

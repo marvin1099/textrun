@@ -198,3 +198,29 @@ class TestLiveStitcher:
         ls.add_frame(["a", "b", "c", "d", "e", "f"])
         d2 = ls.add_frame(["x", "y", "z", "w", "v", "u"])
         assert "x" in d2
+
+    def test_flush_tail_returns_held_back_lines(self):
+        base = [f"line {i}" for i in range(1, 16)]
+        ls = LiveStitcher()
+        first = ls.add_frame(base)  # feeds up to line 13
+        assert "line 13" in first
+
+        tail = ls.flush_tail()
+        lines = tail.splitlines()
+        # Bottom-edge + holdback lines are handed over on flush
+        assert lines == ["line 14", "line 15"]
+        assert ls.fed_chars == 15
+        assert ls.flush_tail() == ""  # second flush is empty
+
+    def test_flush_tail_short_doc_everything(self):
+        ls = LiveStitcher()
+        # Whole doc shorter than edge+holdback: nothing ever fed live
+        assert ls.add_frame(["only", "line"]) == ""
+        tail = ls.flush_tail()
+        assert tail.splitlines() == ["only", "line"]
+
+    def test_flush_after_empty_frames(self):
+        ls = LiveStitcher()
+        assert ls.flush_tail() == ""  # no frames at all
+        ls.add_frame([])
+        assert ls.flush_tail() == ""
