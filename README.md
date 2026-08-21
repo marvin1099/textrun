@@ -3,7 +3,7 @@
 Generalized Wayland-compatible text reader with OCR and TTS.
 Captures screen content via screenshots, extracts text with OCR, and reads it aloud.
 
-**Repository:** [Codeberg](https://codeberg.org/marvin1099/textrun-ocr-reader) (main) · [GitHub](https://github.com/marvin1099/textrun-ocr-reader) (mirror)
+**Repository:** [Codeberg](https://codeberg.org/marvin1099/textrun) (main) · [GitHub](https://github.com/marvin1099/textrun) (mirror)
 
 **Created in heavy cooperation with AI**
 
