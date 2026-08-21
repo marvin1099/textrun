@@ -1,13 +1,33 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "textrun"
 version = "0.1.0"
 description = "Generalized Wayland-compatible text reader with OCR and TTS"
+readme = "README.md"
 requires-python = ">=3.11"
 license = "AGPL-3.0-only"
+authors = [
+    { name = "marvin1099", email = "marvin1099@noreply.codeberg.org" },
+]
+keywords = ["ocr", "tts", "screen-reader", "wayland", "accessibility"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: X11 Applications",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+    "Topic :: Text Processing",
+    "Topic :: Utilities",
+]
 dependencies = [
     "tomlkit>=0.12",
     "Pillow>=11.0",
@@ -15,6 +35,11 @@ dependencies = [
     "playsound3>=3.0",
     "PySide6>=6.5",
 ]
+
+[project.urls]
+Homepage = "https://codeberg.org/marvin1099/textrun"
+Repository = "https://codeberg.org/marvin1099/textrun"
+Issues = "https://codeberg.org/marvin1099/textrun/issues"
 
 [project.optional-dependencies]
 ocr-tesseract = ["pytesseract>=0.3.10"]
