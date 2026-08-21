@@ -136,13 +136,18 @@ def find_frame_offset(
     return a - b
 
 
-def stitch_frames(frames: list[list[str]]) -> list[str]:
+def stitch_frames(frames: list[list[str]], edge_lines: int = 2) -> list[str]:
     """Align all frames on a shared document timeline and merge them.
 
     Each frame's start position is computed by chaining pairwise offsets
     between consecutive frames. This handles deep overlaps where a new
     frame reaches back into content that was already deduplicated away
     from the accumulated tail (common with small scroll steps).
+
+    The top/bottom ``edge_lines`` of each frame are often cut off mid-line
+    and OCR to garbage. They are treated as weak evidence: interior lines
+    fill document slots first, and edge lines only fill slots no frame saw
+    cleanly (e.g. the true start/end of the document).
     """
     if not frames:
         return []
@@ -167,13 +172,22 @@ def stitch_frames(frames: list[list[str]]) -> list[str]:
     doc: list[str | None] = [None] * total
     source: list[int | None] = [None] * total
 
-    # First non-blank occurrence of each document line wins
-    for i, frame in enumerate(frames):
-        for k, line in enumerate(frame):
-            idx = positions[i] + k
-            if doc[idx] is None or (not str(doc[idx]).strip() and line.strip()):
-                doc[idx] = line
-                source[idx] = i
+    def is_strong(frame: list[str], k: int) -> bool:
+        if len(frame) <= edge_lines * 2:
+            return False
+        return edge_lines <= k < len(frame) - edge_lines
+
+    # Fill slots from interior (strong) lines first, then edge (weak) lines,
+    # so cut-off text never displaces a cleanly captured version.
+    for strong_pass in (True, False):
+        for i, frame in enumerate(frames):
+            for k, line in enumerate(frame):
+                if is_strong(frame, k) != strong_pass:
+                    continue
+                idx = positions[i] + k
+                if doc[idx] is None or (not str(doc[idx]).strip() and line.strip()):
+                    doc[idx] = line
+                    source[idx] = i
 
     # Drop near-duplicate lines caused by frames disagreeing on the exact
     # offset (OCR inserts/drops blank lines mid-frame). Only lines contributed

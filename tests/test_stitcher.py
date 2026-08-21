@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from textrun.stitcher import deduplicate_lines, find_overlap, stitch_text
+from textrun.stitcher import deduplicate_lines, find_overlap, stitch_frames, stitch_text
 
 
 class TestFindOverlap:
@@ -122,3 +122,30 @@ class TestStitchText:
         out = result.splitlines()
         assert len(out) == 24
         assert out.count("The quick brown fox jumps over lazy dog number 5") == 1
+
+
+class TestEdgeLines:
+    def test_cut_off_bottom_line_replaced_by_clean_version(self):
+        # Frame 1's bottom line is cut off; frame 2 sees it cleanly mid-frame
+        f1 = ["doc start"] + [f"line {i}" for i in range(1, 9)] + ["cut-off liX"]
+        f2 = ["line 6", "line 7", "line 8", "line 9 full", "line 10"] + [
+            f"line {i}" for i in range(11, 16)
+        ]
+        out = stitch_frames([f1, f2])
+        assert "cut-off liX" not in out
+        assert "line 9 full" in out
+        assert "doc start" in out  # true document start survives
+
+    def test_tiny_frames_still_fill(self):
+        out = stitch_frames([["only", "two lines"], ["two", "lines here"]])
+        assert any("only" in line for line in out)
+
+    def test_deep_overlap_small_scrolls(self):
+        # Each frame advances only 3 lines but overlaps 12 deep —
+        # sequential tail-stitching would fail here
+        base = [f"sentence {i} of the document" for i in range(1, 41)]
+        frames = ["\n".join(base[start : start + 15]) for start in range(0, 28, 3)]
+        out = stitch_text(frames).splitlines()
+        nonblank = [line for line in out if line.strip()]
+        assert len(nonblank) == 40
+        assert len(set(nonblank)) == 40
