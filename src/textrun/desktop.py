@@ -31,17 +31,17 @@ Type=Application
 Name=textrun
 GenericName=Text Reader
 Comment=Read screen text aloud with OCR and TTS
-Exec=textrun --shortcuts
+Exec=textrun --gui
 Icon=textrun
 Terminal=false
 Categories=Utility;Accessibility;
 Keywords=ocr;tts;reader;text;
 StartupNotify=false
-Actions=gui;
+Actions=shortcuts;
 
-[Desktop Action gui]
-Name=Open Configuration GUI
-Exec=textrun --gui
+[Desktop Action shortcuts]
+Name=Shortcut Daemon (no window)
+Exec=textrun --shortcuts
 Icon=textrun
 """
 

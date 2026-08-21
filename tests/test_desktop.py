@@ -15,7 +15,7 @@ class TestInstallDesktopFiles:
         icon = tmp_path / ".local/share/icons/hicolor/scalable/apps/textrun.svg"
         assert desktop.is_file()
         assert icon.is_file()
-        assert "Exec=textrun --shortcuts" in desktop.read_text()
+        assert "Exec=textrun --gui" in desktop.read_text()
         assert icon.read_text().startswith("<?xml")
 
     def test_reinstall_overwrites(self, tmp_path):
@@ -33,7 +33,8 @@ class TestAssetsValid:
         parser = configparser.ConfigParser()
         parser.read_string(DESKTOP_ENTRY)
         assert parser["Desktop Entry"]["Name"] == "textrun"
-        assert parser.has_section("Desktop Action gui")
+        assert parser["Desktop Entry"]["Exec"] == "textrun --gui"
+        assert parser.has_section("Desktop Action shortcuts")
 
     def test_icon_svg_parses(self):
         import xml.etree.ElementTree as ET
