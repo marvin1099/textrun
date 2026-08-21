@@ -175,11 +175,15 @@ Command backends support these fields:
 type = "command"
 program = "dotoolc"           # binary name, resolved via PATH
 args = ["arg1", "{var}"]     # list, placeholders resolved
-stdin = "text {var}"         # string: piped to stdin
+stdin = "text {var}"         # string template: piped to stdin
 env = { KEY = "val" }        # extra environment variables
 stdout = true                # capture stdout
 stderr = true                # capture stderr
 ```
+
+`stdin` accepts a string template (recommended, e.g. `"{text}"` for TTS) or `true`
+(pipes the internal `stdin_text` context key). Stream backends (`type = "stream"`)
+are fed incrementally by the live reader and don't use `stdin`.
 
 ## Profiles
 

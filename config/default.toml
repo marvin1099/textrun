@@ -127,7 +127,6 @@ function = "pyttsx3_say"
 type = "stream"
 program = "piper-tts"
 args = ["--model", "{piper_model}", "--output-raw"]
-stdin = true
 player = "paplay"
 player_args = [
     "--raw",
@@ -140,7 +139,7 @@ player_args = [
 type = "command"
 program = "piper-tts"
 args = ["--model", "{piper_model}", "--output_file", "{output_path}"]
-stdin = true
+stdin = "{text}"
 stdout = false
 stderr = true
 env = {}
