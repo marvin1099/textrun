@@ -74,11 +74,20 @@ def pyscreenshot_capture(context: dict[str, Any]) -> str:
 
     import pyscreenshot as ImageGrab
 
+    # Grab the full screen, then crop with PIL. Using bbox directly can be
+    # unreliable on Wayland (positioning ignored, cutout centered).
+    img = ImageGrab.grab()
     if region:
         x, y, w, h = region["x"], region["y"], region["width"], region["height"]
-        img = ImageGrab.grab(bbox=(x, y, x + w, y + h))
-    else:
-        img = ImageGrab.grab()
+        # Region stored in logical coords from GUI; scale to native pixels
+        scale = region.get("scale", 1.0)
+        x, y, w, h = (
+            int(x * scale),
+            int(y * scale),
+            int(w * scale),
+            int(h * scale),
+        )
+        img = img.crop((x, y, x + w, y + h))
     img.save(output_path)
     return output_path
 

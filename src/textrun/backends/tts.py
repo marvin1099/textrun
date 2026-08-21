@@ -35,7 +35,11 @@ def synthesize(
     output_path = context.get("tts_output_path", "/tmp/textrun/tts_output.wav")
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 
-    ctx = {**context, "output_path": output_path}
+    ctx = {
+        **context,
+        "output_path": output_path,
+        "stdin_text": context.get("text", ""),
+    }
     result = run_chain(chain, backends, ctx, skip)
 
     if result.success and not result.output:
