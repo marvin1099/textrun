@@ -1,0 +1,212 @@
+"""Global shortcut support for starting captures.
+
+Two backends behind one Qt-friendly interface:
+- Wayland: global-shortcut-portal (org.freedesktop.portal.GlobalShortcuts)
+- Windows / X11 / macOS: pynput GlobalHotKeys
+
+Runs each backend on its own thread and marshals activation events into
+the Qt main thread via signals.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import sys
+import threading
+
+from PySide6.QtCore import QObject, Signal
+
+logger = logging.getLogger(__name__)
+
+try:
+    from global_shortcut_portal import (
+        GlobalShortcutsSession,
+        Portal,
+        SessionCallback,
+        Shortcut,
+    )
+
+    HAS_PORTAL = True
+except ImportError:
+    HAS_PORTAL = False
+
+try:
+    from pynput import keyboard as _pk
+
+    HAS_PYNPUT = True
+except ImportError:
+    HAS_PYNPUT = False
+
+
+def _to_pynput_combo(trigger: str) -> str | None:
+    """Convert 'CTRL+ALT+X' portal-style trigger to pynput '<ctrl>+<alt>+x'."""
+    if not trigger:
+        return None
+    meta_name = "cmd" if sys.platform == "darwin" else "super"
+    aliases = {
+        "ctrl": "ctrl",
+        "control": "ctrl",
+        "alt": "alt",
+        "shift": "shift",
+        "meta": meta_name,
+        "super": "super",
+        "win": "super",
+        "cmd": "cmd",
+    }
+    parts = []
+    for token in trigger.split("+"):
+        token = token.strip().lower()
+        if not token:
+            continue
+        if token in aliases:
+            parts.append(f"<{aliases[token]}>")
+        elif len(token) == 1:
+            parts.append(token)
+        else:
+            parts.append(f"<{token}>")
+    return "+".join(parts) or None
+
+
+if HAS_PORTAL:
+
+    class _PortalCallback(SessionCallback):
+        def __init__(self, bridge: "GlobalShortcutBridge"):
+            self._bridge = bridge
+
+        def on_activated(self, event):
+            self._bridge.activated.emit(event.shortcut_id)
+
+        def on_deactivated(self, event):
+            pass
+
+
+class GlobalShortcutBridge(QObject):
+    """Register shortcuts and emit activated(id) on the Qt thread."""
+
+    activated = Signal(str)
+    registered = Signal(list)  # list of (id, human-readable trigger)
+    failed = Signal(str)
+
+    def __init__(
+        self, app_id: str, shortcuts: list[dict], parent: QObject | None = None
+    ):
+        super().__init__(parent)
+        self._app_id = app_id
+        self._shortcuts = shortcuts
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._session = None
+        self._listener = None
+        self._thread: threading.Thread | None = None
+        self._stopped = threading.Event()
+
+    def start(self) -> None:
+        use_wayland = bool(sys.platform.startswith("linux") and _wayland_session())
+        if use_wayland and HAS_PORTAL:
+            self._start_portal()
+        elif HAS_PYNPUT:
+            self._start_pynput()
+        elif HAS_PORTAL:
+            self._start_portal()
+        else:
+            self.failed.emit(
+                "no shortcut backend (install textrun[shortcuts]: "
+                "global-shortcut-portal or pynput)"
+            )
+
+    def stop(self) -> None:
+        if self._stopped.is_set():
+            return
+        self._stopped.set()
+        if self._loop is not None and self._loop.is_running():
+            try:
+                self._loop.call_soon_threadsafe(self._shutdown_loop)
+            except RuntimeError:
+                pass
+        if self._listener is not None:
+            try:
+                self._listener.stop()
+            except Exception:
+                pass
+
+    # ── Portal backend ────────────────────────────────────────
+
+    def _start_portal(self) -> None:
+        self._thread = threading.Thread(target=self._run_portal, daemon=True)
+        self._thread.start()
+
+    def _run_portal(self) -> None:
+        self._loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self._loop)
+        try:
+            self._loop.run_until_complete(self._setup_portal())
+        except Exception as exc:
+            logger.warning("Global shortcut portal setup failed: %s", exc)
+            if not self._stopped.is_set():
+                self.failed.emit(f"portal: {exc}")
+            return
+        self._loop.run_forever()
+        self._loop.close()
+
+    async def _setup_portal(self) -> None:
+        portal = Portal()
+        await portal.connect()
+        self._session = GlobalShortcutsSession(
+            portal, app_id=self._app_id, callback=_PortalCallback(self)
+        )
+        await self._session.connect()
+        shorts = [
+            Shortcut(
+                id=s["id"],
+                description=s["description"],
+                preferred_trigger=s.get("trigger") or "",
+            )
+            for s in self._shortcuts
+        ]
+        bound = await self._session.bind(shorts)
+        info = [(s.id, getattr(s, "trigger_description", "")) for s in bound]
+        if not self._stopped.is_set():
+            self.registered.emit(info)
+
+    def _shutdown_loop(self) -> None:
+        async def _close():
+            try:
+                if self._session is not None:
+                    await self._session.close()
+            except Exception:
+                pass
+            self._loop.stop()
+
+        self._loop.create_task(_close())
+
+    # ── pynput backend ────────────────────────────────────────
+
+    def _start_pynput(self) -> None:
+        hotkeys = {}
+        for s in self._shortcuts:
+            combo = _to_pynput_combo(s.get("trigger") or "")
+            if not combo:
+                continue
+            sid = s["id"]
+            hotkeys[combo] = lambda sid=sid: self.activated.emit(sid)
+        if not hotkeys:
+            self.failed.emit("no valid triggers configured")
+            return
+        try:
+            listener = _pk.GlobalHotKeys(hotkeys)
+        except Exception as exc:
+            logger.warning("pynput GlobalHotKeys failed: %s", exc)
+            self.failed.emit(f"pynput: {exc}")
+            return
+        listener.daemon = True
+        listener.start()
+        self._listener = listener
+        self.registered.emit(
+            [(s["id"], s.get("trigger") or "") for s in self._shortcuts]
+        )
+
+
+def _wayland_session() -> str | None:
+    import os
+
+    return os.environ.get("WAYLAND_DISPLAY")

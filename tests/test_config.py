@@ -137,6 +137,10 @@ class TestConfig:
         assert "tts_volume" in data["global"]
         assert "tts_volume" not in data["global"].get("tts", {})
 
+    def test_build_context_capture_shortcut(self):
+        cfg = Config({"global": {"capture_shortcut": "CTRL+ALT+X"}})
+        assert cfg.get("capture_shortcut") == "CTRL+ALT+X"
+
     def test_list_profiles(self):
         data = {
             "global": {},

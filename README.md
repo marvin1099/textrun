@@ -12,6 +12,7 @@ Captures screen content via screenshots, extracts text with OCR, and reads it al
 - **Text stitching** — deduplicates overlapping OCR frames into clean text
 - **TTS output** — reads extracted text aloud via system TTS or command fallback
 - **Configurable backends** — every step (screenshot, scroll, OCR, TTS, audio) is swappable
+- **Global shortcut** — start captures system-wide while the GUI runs (`capture_shortcut`; Wayland global-shortcuts portal or pynput on X11/Win/Mac)
 - **Chain fallback** — if a backend fails, the next in chain is tried automatically
 - **Profiles** — per-app settings (Firefox, games, terminals) with inheritance from global
 - **GUI** — PySide6 config manager with region picker, profile editor, backend reorder

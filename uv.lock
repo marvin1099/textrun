@@ -39,6 +39,15 @@ wheels = [
 ]
 
 [[package]]
+name = "dbus-next"
+version = "0.2.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ce/45/6a40fbe886d60a8c26f480e7d12535502b5ba123814b3b9a0b002ebca198/dbus_next-0.2.3.tar.gz", hash = "sha256:f4eae26909332ada528c0a3549dda8d4f088f9b365153952a408e28023a626a5", size = 71112, upload-time = "2021-07-25T22:11:28.398Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d2/fc/c0a3f4c4eaa5a22fbef91713474666e13d0ea2a69c84532579490a9f2cc8/dbus_next-0.2.3-py3-none-any.whl", hash = "sha256:58948f9aff9db08316734c0be2a120f6dc502124d9642f55e90ac82ffb16a18b", size = 57885, upload-time = "2021-07-25T22:11:25.466Z" },
+]
+
+[[package]]
 name = "easyprocess"
 version = "1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -57,11 +66,29 @@ wheels = [
 ]
 
 [[package]]
+name = "evdev"
+version = "1.9.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a5/f5/397b61091120a9ca5001041dd7bf76c385b3bfd67a0e5bcb74b852bd22a4/evdev-1.9.3.tar.gz", hash = "sha256:2c140e01ac8437758fa23fe5c871397412461f42d421aa20241dc8fe8cfccbc9", size = 32723, upload-time = "2026-02-05T21:54:24.987Z" }
+
+[[package]]
 name = "flatbuffers"
 version = "25.12.19"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e8/2d/d2a548598be01649e2d46231d151a6c56d10b964d94043a335ae56ea2d92/flatbuffers-25.12.19-py2.py3-none-any.whl", hash = "sha256:7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4", size = 26661, upload-time = "2025-12-19T23:16:13.622Z" },
+]
+
+[[package]]
+name = "global-shortcut-portal"
+version = "0.2.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "dbus-next" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f4/3e/373987c5e2f0a891777540f9b28a0c9aa4aaa7b97686ea639d70239277a2/global_shortcut_portal-0.2.1.tar.gz", hash = "sha256:0f8477b93c31cdba33fc37a1106ee61b1821caf1890f6b0d2e0745759980c4ff", size = 28392, upload-time = "2026-08-18T16:40:06.066Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c6/da/0dad9b520156385ae358d733db7fce778a5a6e6d3460fab31d17973abad7/global_shortcut_portal-0.2.1-py3-none-any.whl", hash = "sha256:a697747fee2acd40c2bff32d49096804980e01eb1143305145d1a955669450ba", size = 24598, upload-time = "2026-08-18T16:40:04.864Z" },
 ]
 
 [[package]]
@@ -521,6 +548,22 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/ae/6a/e80da7594ee598a776972d09e2813df2b06b3bc29218f440631dfa7c78a8/pymsgbox-2.0.1.tar.gz", hash = "sha256:98d055c49a511dcc10fa08c3043e7102d468f5e4b3a83c6d3c61df722c7d798d", size = 20768, upload-time = "2025-09-09T00:38:56.863Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/6f/3e/08c8cac81b2b2f7502746e6b9c8e5b0ec6432cd882c605560fc409aaf087/pymsgbox-2.0.1-py3-none-any.whl", hash = "sha256:5de8ec19bca2ca7e6c09d39c817c83f17c75cee80275235f43a9931db699f73b", size = 9994, upload-time = "2025-09-09T00:38:55.672Z" },
+]
+
+[[package]]
+name = "pynput"
+version = "1.8.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "evdev", marker = "'linux' in sys_platform" },
+    { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin'" },
+    { name = "python-xlib", marker = "'linux' in sys_platform" },
+    { name = "six" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/86/c6/e2d415610cfbc78308bee44218a46124aaa3301b1df08814df819b2254a1/pynput-1.8.2.tar.gz", hash = "sha256:f493c87157cd3861b4468f7f896857051762f44ed26f1b641e7cc5840a457087", size = 82818, upload-time = "2026-05-12T19:11:39.464Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6d/98/bbeb760852adb27f166ce1617f0e51aabb15f21b1e60ea703f2aed3c78ac/pynput-1.8.2-py2.py3-none-any.whl", hash = "sha256:8cc38cf13a6ab2749cb375678be8a0fd705d7ce49c8001ff5db4007a723bbef1", size = 92028, upload-time = "2026-05-12T19:11:37.89Z" },
 ]
 
 [[package]]
@@ -3629,6 +3672,18 @@ wheels = [
 ]
 
 [[package]]
+name = "python-xlib"
+version = "0.33"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/86/f5/8c0653e5bb54e0cbdfe27bf32d41f27bc4e12faa8742778c17f2a71be2c0/python-xlib-0.33.tar.gz", hash = "sha256:55af7906a2c75ce6cb280a584776080602444f75815a7aff4d287bb2d7018b32", size = 269068, upload-time = "2022-12-25T18:53:00.824Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fc/b8/ff33610932e0ee81ae7f1269c890f697d56ff74b9f5b2ee5d9b7fa2c5355/python_xlib-0.33-py2.py3-none-any.whl", hash = "sha256:c3534038d42e0df2f1392a1b30a15a4ff5fdc2b86cfa94f072bf11b10a164398", size = 182185, upload-time = "2022-12-25T18:52:58.662Z" },
+]
+
+[[package]]
 name = "python3-xlib"
 version = "0.15"
 source = { registry = "https://pypi.org/simple" }
@@ -4056,7 +4111,10 @@ dependencies = [
 
 [package.optional-dependencies]
 all = [
+    { name = "dbus-next" },
+    { name = "global-shortcut-portal" },
     { name = "pyautogui" },
+    { name = "pynput" },
     { name = "pyscreenshot" },
     { name = "pyside6" },
     { name = "pytesseract" },
@@ -4076,6 +4134,7 @@ gui = [
     { name = "pyside6" },
 ]
 mac-win = [
+    { name = "pynput" },
     { name = "pytesseract" },
     { name = "pyttsx3" },
     { name = "rapidocr-onnxruntime" },
@@ -4093,10 +4152,17 @@ screenshots-pyscreenshot = [
 scroll-pyautogui = [
     { name = "pyautogui" },
 ]
+shortcuts = [
+    { name = "dbus-next" },
+    { name = "global-shortcut-portal" },
+    { name = "pynput" },
+]
 tts-pyttsx3 = [
     { name = "pyttsx3" },
 ]
 wayland = [
+    { name = "dbus-next" },
+    { name = "global-shortcut-portal" },
     { name = "pyscreenshot" },
     { name = "pytesseract" },
     { name = "rapidocr-onnxruntime" },
@@ -4104,6 +4170,7 @@ wayland = [
 ]
 x11 = [
     { name = "pyautogui" },
+    { name = "pynput" },
     { name = "pytesseract" },
     { name = "rapidocr-onnxruntime" },
     { name = "screeninfo" },
@@ -4111,12 +4178,22 @@ x11 = [
 
 [package.metadata]
 requires-dist = [
+    { name = "dbus-next", marker = "extra == 'all'" },
+    { name = "dbus-next", marker = "extra == 'shortcuts'" },
+    { name = "dbus-next", marker = "extra == 'wayland'" },
+    { name = "global-shortcut-portal", marker = "extra == 'all'" },
+    { name = "global-shortcut-portal", marker = "extra == 'shortcuts'" },
+    { name = "global-shortcut-portal", marker = "extra == 'wayland'" },
     { name = "imagehash", specifier = ">=4.3" },
     { name = "pillow", specifier = ">=11.0" },
     { name = "playsound3", specifier = ">=3.0" },
     { name = "pyautogui", marker = "extra == 'all'", specifier = ">=0.9" },
     { name = "pyautogui", marker = "extra == 'scroll-pyautogui'", specifier = ">=0.9" },
     { name = "pyautogui", marker = "extra == 'x11'", specifier = ">=0.9" },
+    { name = "pynput", marker = "extra == 'all'" },
+    { name = "pynput", marker = "extra == 'mac-win'" },
+    { name = "pynput", marker = "extra == 'shortcuts'" },
+    { name = "pynput", marker = "extra == 'x11'" },
     { name = "pyscreenshot", marker = "extra == 'all'", specifier = ">=3.0" },
     { name = "pyscreenshot", marker = "extra == 'screenshots-pyscreenshot'", specifier = ">=3.0" },
     { name = "pyscreenshot", marker = "extra == 'wayland'", specifier = ">=3.0" },
@@ -4145,7 +4222,7 @@ requires-dist = [
     { name = "wlpdisplays", marker = "extra == 'displays'" },
     { name = "wlpdisplays", marker = "extra == 'wayland'" },
 ]
-provides-extras = ["ocr-tesseract", "ocr-rapid", "scroll-pyautogui", "tts-pyttsx3", "screenshots-pyscreenshot", "gui", "displays", "wayland", "x11", "mac-win", "all", "dev"]
+provides-extras = ["ocr-tesseract", "ocr-rapid", "scroll-pyautogui", "tts-pyttsx3", "screenshots-pyscreenshot", "gui", "displays", "shortcuts", "wayland", "x11", "mac-win", "all", "dev"]
 
 [[package]]
 name = "toml"

@@ -23,6 +23,7 @@ tts-pyttsx3 = ["pyttsx3>=2.90"]
 screenshots-pyscreenshot = ["pyscreenshot>=3.0"]
 gui = ["PySide6>=6.5"]
 displays = ["wlpdisplays", "screeninfo>=0.8"]
+shortcuts = ["global-shortcut-portal", "dbus-next", "pynput"]
 
 # Platform bundles
 wayland = [
@@ -30,18 +31,22 @@ wayland = [
     "rapidocr-onnxruntime",
     "pyscreenshot>=3.0",
     "wlpdisplays",
+    "global-shortcut-portal",
+    "dbus-next",
 ]
 x11 = [
     "pytesseract>=0.3.10",
     "rapidocr-onnxruntime",
     "pyautogui>=0.9",
     "screeninfo>=0.8",
+    "pynput",
 ]
 mac-win = [
     "pytesseract>=0.3.10",
     "rapidocr-onnxruntime",
     "pyttsx3>=2.90",
     "screeninfo>=0.8",
+    "pynput",
 ]
 all = [
     "pytesseract>=0.3.10",
@@ -52,6 +57,9 @@ all = [
     "PySide6>=6.5",
     "wlpdisplays",
     "screeninfo>=0.8",
+    "global-shortcut-portal",
+    "dbus-next",
+    "pynput",
 ]
 dev = ["pytest>=7.0"]
 

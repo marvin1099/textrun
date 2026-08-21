@@ -25,6 +25,10 @@ piper_rate = 22050
 # it: {tts_volume} (percent, ffplay/mpv) or {tts_volume_pa}
 # (linear 0-65536, paplay/pactl). Native TTS engines ignore it.
 tts_volume = 100
+# Global shortcut to start capturing while the GUI runs. Empty disables.
+# Wayland uses the global-shortcuts portal; X11/Win/Mac use pynput.
+# The compositor may show a dialog to confirm or change the binding.
+capture_shortcut = "CTRL+ALT+X"
 
 # ── Screenshot ───────────────────────────────────────────────
 [global.screenshot]

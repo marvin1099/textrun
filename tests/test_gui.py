@@ -7,6 +7,7 @@ import pytest
 pytest.importorskip("PySide6.QtCore", reason="PySide6 not installed (textrun[gui])")
 
 from textrun.gui.region_selector import _screen_crop_rect  # noqa: E402
+from textrun.gui.shortcuts import _to_pynput_combo  # noqa: E402
 
 
 class TestScreenCropRect:
@@ -43,3 +44,21 @@ class TestScreenCropRect:
             (0, 0, 1920, 1080), (960, 540, 1920, 1080), (100, 50)
         )
         assert x >= 0 and y >= 0 and w >= 0 and h >= 0
+
+
+class TestToPynputCombo:
+    def test_modifiers_and_key(self):
+        assert _to_pynput_combo("CTRL+ALT+X") == "<ctrl>+<alt>+x"
+
+    def test_case_insensitive(self):
+        assert _to_pynput_combo("ctrl+shift+p") == "<ctrl>+<shift>+p"
+
+    def test_win_maps_to_super(self):
+        assert _to_pynput_combo("WIN+R") == "<super>+r"
+
+    def test_named_key(self):
+        assert _to_pynput_combo("CTRL+F5") == "<ctrl>+<f5>"
+
+    def test_empty_returns_none(self):
+        assert _to_pynput_combo("") is None
+        assert _to_pynput_combo("  ") is None

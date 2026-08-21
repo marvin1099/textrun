@@ -11,8 +11,9 @@ Features:
 from __future__ import annotations
 
 import logging
+import threading
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QApplication,
@@ -85,12 +86,16 @@ class BackendOrderWidget(QWidget):
 class MainWindow(QMainWindow):
     """Main textrun GUI window."""
 
+    capture_finished = Signal(bool)
+
     def __init__(self, config: Config | None = None):
         super().__init__()
         self.config = config or load_config()
         self._region: tuple[int, int, int, int] | None = None
         self._selector: QtRegionSelector | None = None
         self._backend_widgets: dict[str, BackendOrderWidget] = {}
+        self._shortcut_bridge = None
+        self._capture_running = False
 
         self.setWindowTitle("textrun - Text Reader Config")
         self.setMinimumSize(600, 700)
@@ -195,6 +200,10 @@ class MainWindow(QMainWindow):
         # --- Bottom buttons ---
         bottom_layout = QHBoxLayout()
 
+        btn_capture = QPushButton("Start Capture")
+        btn_capture.clicked.connect(self._start_capture)
+        bottom_layout.addWidget(btn_capture)
+
         btn_copy = QPushButton("Copy Start Command")
         btn_copy.clicked.connect(self._copy_command)
         bottom_layout.addWidget(btn_copy)
@@ -210,6 +219,13 @@ class MainWindow(QMainWindow):
         bottom_layout.addWidget(btn_close)
 
         main_layout.addLayout(bottom_layout)
+
+        self.capture_finished.connect(self._on_capture_finished)
+
+        # Global shortcut to start capturing (Wayland portal / pynput)
+        trigger = self.config.get("capture_shortcut", "")
+        if trigger:
+            self._setup_global_shortcut(trigger)
 
     def _populate_profiles(self) -> None:
         self.profile_combo.clear()
@@ -336,6 +352,79 @@ class MainWindow(QMainWindow):
                 }
             )
         return monitors or None
+
+    def _setup_global_shortcut(self, trigger: str) -> None:
+        from textrun.gui.shortcuts import GlobalShortcutBridge
+
+        bridge = GlobalShortcutBridge(
+            "org.textrun.Textrun",
+            [
+                {
+                    "id": "start-capture",
+                    "description": "Start textrun text capture",
+                    "trigger": trigger,
+                }
+            ],
+            parent=self,
+        )
+        bridge.activated.connect(self._on_shortcut_activated)
+        bridge.registered.connect(self._on_shortcuts_registered)
+        bridge.failed.connect(
+            lambda msg: self.statusBar().showMessage(
+                f"Global shortcut unavailable: {msg}", 8000
+            )
+        )
+        bridge.start()
+        self._shortcut_bridge = bridge
+
+    def _on_shortcuts_registered(self, info: list) -> None:
+        if info:
+            self.statusBar().showMessage(
+                f"Global shortcut active ({info[0][1] or 'set it in compositor settings'})",
+                6000,
+            )
+
+    def _on_shortcut_activated(self, shortcut_id: str) -> None:
+        if shortcut_id == "start-capture":
+            self._start_capture()
+
+    def _start_capture(self) -> None:
+        if self._capture_running:
+            self.statusBar().showMessage("Capture already running", 3000)
+            return
+        from textrun.pipeline import Pipeline
+
+        profile = self.profile_combo.currentText()
+        try:
+            config = load_config(profile=profile)
+        except Exception as exc:
+            QMessageBox.warning(self, "Error", f"Failed to load config: {exc}")
+            return
+        self._capture_running = True
+        self.statusBar().showMessage(f"Capturing (profile: {profile})...", 0)
+
+        def work():
+            ok = False
+            try:
+                text = Pipeline(config).run()
+                ok = bool(text.strip())
+            except Exception:
+                logger.exception("Capture failed")
+            self.capture_finished.emit(ok)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_capture_finished(self, ok: bool) -> None:
+        self._capture_running = False
+        if ok:
+            self.statusBar().showMessage("Capture finished", 5000)
+        else:
+            self.statusBar().showMessage("Capture finished (no text found)", 5000)
+
+    def closeEvent(self, event) -> None:
+        if self._shortcut_bridge is not None:
+            self._shortcut_bridge.stop()
+        super().closeEvent(event)
 
     def _copy_command(self) -> None:
         profile = self.profile_combo.currentText()
