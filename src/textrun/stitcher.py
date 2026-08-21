@@ -103,6 +103,100 @@ def find_overlap(
     return best_i
 
 
+def _normalized(lines: list[str]) -> list[str]:
+    return [_normalize(line) for line in lines]
+
+
+def find_frame_offset(
+    prev: list[str], cur: list[str], min_fraction: float = 0.1, min_abs: int = 3
+) -> int | None:
+    """Find offset o where cur[k] corresponds to prev[o + k], else None.
+
+    Uses the largest exact matching block of normalized lines, which —
+    unlike positional pairing — tolerates inserted/dropped blank lines
+    and other OCR instability between frames.
+    """
+    if not prev or not cur:
+        return None
+
+    matcher = SequenceMatcher(None, _normalized(prev), _normalized(cur), autojunk=False)
+    best: tuple[int, int, int] | None = None  # (a, b, size)
+    for m in matcher.get_matching_blocks():
+        if m.size == 0:
+            continue
+        if best is None or m.size > best[2] or (m.size == best[2] and m.a > best[0]):
+            best = (m.a, m.b, m.size)
+
+    if best is None:
+        return None
+    a, b, size = best
+    min_size = max(min_abs, round(min(len(prev), len(cur)) * min_fraction))
+    if size < min_size:
+        return None
+    return a - b
+
+
+def stitch_frames(frames: list[list[str]]) -> list[str]:
+    """Align all frames on a shared document timeline and merge them.
+
+    Each frame's start position is computed by chaining pairwise offsets
+    between consecutive frames. This handles deep overlaps where a new
+    frame reaches back into content that was already deduplicated away
+    from the accumulated tail (common with small scroll steps).
+    """
+    if not frames:
+        return []
+
+    positions: list[int] = [0]
+    for i in range(1, len(frames)):
+        offset = find_frame_offset(frames[i - 1], frames[i])
+        if offset is not None and 0 <= offset <= len(frames[i - 1]):
+            logger.info(
+                "Frames %d->%d: offset %d (%d new lines)",
+                i,
+                i + 1,
+                offset,
+                len(frames[i]) - len(frames[i - 1]) + offset,
+            )
+            positions.append(positions[i - 1] + offset)
+        else:
+            logger.info("Frames %d->%d: no overlap, appending", i, i + 1)
+            positions.append(positions[i - 1] + len(frames[i - 1]))
+
+    total = max(positions[i] + len(frames[i]) for i in range(len(frames)))
+    doc: list[str | None] = [None] * total
+    source: list[int | None] = [None] * total
+
+    # First non-blank occurrence of each document line wins
+    for i, frame in enumerate(frames):
+        for k, line in enumerate(frame):
+            idx = positions[i] + k
+            if doc[idx] is None or (not str(doc[idx]).strip() and line.strip()):
+                doc[idx] = line
+                source[idx] = i
+
+    # Drop near-duplicate lines caused by frames disagreeing on the exact
+    # offset (OCR inserts/drops blank lines mid-frame). Only lines contributed
+    # by different frames are collapsed, so genuine repeats survive.
+    window = 10
+    for j, line in enumerate(doc):
+        if not line or not line.strip():
+            continue
+        norm = _normalize(line)
+        for k in range(max(0, j - window), j):
+            other = doc[k]
+            if (
+                other
+                and other.strip()
+                and source[k] != source[j]
+                and _normalize(other) == norm
+            ):
+                doc[j] = ""
+                break
+
+    return [line if line is not None else "" for line in doc]
+
+
 def stitch_text(frames: list[str]) -> str:
     """Stitch multiple OCR text frames into a single document.
 
@@ -112,10 +206,4 @@ def stitch_text(frames: list[str]) -> str:
     Returns:
         Deduplicated, stitched text.
     """
-    all_lines: list[str] = []
-
-    for frame in frames:
-        lines = frame.splitlines()
-        all_lines = deduplicate_lines(all_lines, lines)
-
-    return "\n".join(all_lines)
+    return "\n".join(stitch_frames([f.splitlines() for f in frames]))
