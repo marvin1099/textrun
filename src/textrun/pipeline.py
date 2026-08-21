@@ -5,8 +5,10 @@ from __future__ import annotations
 import logging
 import shutil
 import threading
+from copy import deepcopy
 from pathlib import Path
 
+from textrun.adapters import crop_to_region
 from textrun.backends import audio, ocr, screenshot, scroll, tts
 from textrun.config import Config
 from textrun.diff import images_differ
@@ -40,8 +42,6 @@ class Pipeline:
 
     def _inject_region_backend(self, ss_cfg: dict, ctx: dict) -> dict:
         """Inject grim-region backend at the front of the screenshot chain."""
-        from copy import deepcopy
-
         ss_cfg = deepcopy(ss_cfg)
         region = ctx["region"]
         x, y, w, h = region["x"], region["y"], region["width"], region["height"]
@@ -67,6 +67,50 @@ class Pipeline:
         ss_cfg["backends"] = backends
         return ss_cfg
 
+    def _setup_live_speakers(
+        self, tts_cfg: dict, tts_path: str
+    ) -> tuple[StreamSpeaker | None, ChunkSpeaker | None, LiveStitcher | None]:
+        """Create live reading infrastructure if the config allows it.
+
+        Preference order: a streaming backend (persistent process pair),
+        then chunked playback in a background thread; if neither is
+        possible the caller falls back to batch synthesis.
+        """
+        backends = tts_cfg.get("backends", {})
+        stream_name = next(
+            (
+                n
+                for n in tts_cfg.get("chain", [])
+                if (b := backends.get(n))
+                and (b.get("type") == "stream" or b.get("streaming"))
+            ),
+            None,
+        )
+        speaker: StreamSpeaker | None = None
+        chunk_speaker: ChunkSpeaker | None = None
+
+        if stream_name:
+            speaker = StreamSpeaker(stream_name, backends[stream_name])
+            if not speaker.start(self.ctx):
+                speaker = None
+        if speaker is None and tts_cfg.get("live_queue_chunks", True):
+            chunk_speaker = ChunkSpeaker(
+                tts.synthesize, tts_cfg, {**self.ctx, "tts_output_path": tts_path}
+            )
+            chunk_speaker.start()
+
+        if speaker or chunk_speaker:
+            logger.info("Live reading enabled (%s)", "stream" if speaker else "chunks")
+        else:
+            logger.info(
+                "Live reading requested but no capable backend; falling back to batch"
+            )
+        return (
+            speaker,
+            chunk_speaker,
+            (LiveStitcher() if (speaker or chunk_speaker) else None),
+        )
+
     def run(self) -> str:
         """Execute the full pipeline. Returns the extracted text."""
         output_dir = Path(self.ctx["output_dir"])
@@ -84,40 +128,12 @@ class Pipeline:
         # otherwise chunked playback in a background thread; otherwise batch.
         tts_cfg = self.config.get_section("tts")
         live_mode = self.ctx.get("tts_enabled", True) and tts_cfg.get("live", False)
-        speaker: StreamSpeaker | None = None
-        chunk_speaker: ChunkSpeaker | None = None
-        live_stitcher: LiveStitcher | None = None
+        speaker, chunk_speaker, live_stitcher = (
+            self._setup_live_speakers(tts_cfg, tts_path)
+            if live_mode
+            else (None, None, None)
+        )
         played_live = False
-
-        if live_mode:
-            backends = tts_cfg.get("backends", {})
-            stream_name = next(
-                (
-                    n
-                    for n in tts_cfg.get("chain", [])
-                    if (b := backends.get(n))
-                    and (b.get("type") == "stream" or b.get("streaming"))
-                ),
-                None,
-            )
-            if stream_name:
-                speaker = StreamSpeaker(stream_name, backends[stream_name])
-                if not speaker.start(self.ctx):
-                    speaker = None
-            if speaker is None and tts_cfg.get("live_queue_chunks", True):
-                chunk_speaker = ChunkSpeaker(
-                    tts.synthesize, tts_cfg, {**self.ctx, "tts_output_path": tts_path}
-                )
-                chunk_speaker.start()
-            if speaker or chunk_speaker:
-                live_stitcher = LiveStitcher()
-                logger.info(
-                    "Live reading enabled (%s)", "stream" if speaker else "chunks"
-                )
-            else:
-                logger.info(
-                    "Live reading requested but no capable backend; falling back to batch"
-                )
 
         logger.info("Starting capture loop (max %d attempts)", max_attempts)
 
@@ -154,8 +170,6 @@ class Pipeline:
             # Crop to region if set (backends that captured natively are
             # detected by size and left untouched)
             if ctx.get("region"):
-                from textrun.adapters import crop_to_region
-
                 crop_to_region(
                     screenshot_path,
                     ctx["region"],
@@ -244,32 +258,9 @@ class Pipeline:
 
         # 8. TTS — cancelled runs stop reading instead of finishing it
         cancelled = self.cancel_event.is_set()
-        flushed_tail = False
-        if live_stitcher is not None:
-            if not cancelled:
-                # Capture is over: no frame will correct the tail anymore,
-                # so hand the held-back last lines to the speaker too
-                tail = live_stitcher.flush_tail()
-                if tail.strip() and (speaker is not None or chunk_speaker is not None):
-                    logger.info("Live: flushing %d held-back chars", len(tail))
-                    if speaker is not None:
-                        speaker.feed(tail)
-                    else:
-                        chunk_speaker.feed(tail)
-                    flushed_tail = True
-            if speaker is not None:
-                if cancelled:
-                    speaker.kill()
-                else:
-                    codes = speaker.finish()
-                    if codes != (0, 0):
-                        logger.warning("Live stream ended with errors: %s", codes)
-            if chunk_speaker is not None:
-                if cancelled:
-                    chunk_speaker.stop()
-                failures = chunk_speaker.finish()
-                if failures:
-                    logger.warning("%d live chunks failed to play", failures)
+        flushed_tail = self._finish_live_speakers(
+            speaker, chunk_speaker, live_stitcher, cancelled
+        )
 
         if (
             not cancelled
@@ -279,19 +270,71 @@ class Pipeline:
             and not flushed_tail
         ):
             # Batch path (or fallback when live playback never produced audio)
-            tts_ctx = {**ctx, "text": final_text, "tts_output_path": tts_path}
-            tts_result = tts.synthesize(tts_cfg, tts_ctx, skip=self._failed["tts"])
-
-            if tts_result.success:
-                audio_path = tts_result.output or tts_path
-                audio_cfg = self.config.get_section("audio")
-                audio_ctx = {**ctx, "audio_path": audio_path}
-                audio_result = audio.play(
-                    audio_cfg, audio_ctx, skip=self._failed["audio"]
-                )
-                if not audio_result.success:
-                    logger.error("Audio playback failed: %s", audio_result.error)
-            else:
-                logger.error("TTS failed: %s", tts_result.error)
+            batch_ctx = {
+                **self.ctx,
+                "output_path": screenshot_path,
+                "tts_output_path": tts_path,
+                "text": final_text,
+            }
+            self._speak_batch(batch_ctx)
 
         return final_text
+
+    def _finish_live_speakers(
+        self,
+        speaker: StreamSpeaker | None,
+        chunk_speaker: ChunkSpeaker | None,
+        live_stitcher: LiveStitcher | None,
+        cancelled: bool,
+    ) -> bool:
+        """Wind down live playback. Returns True if a tail was flushed.
+
+        Cancelled runs are silenced immediately (stream killed, queued
+        chunks dropped); normal runs first receive the stitcher's
+        held-back tail — capture is over, so no frame will correct it
+        anymore.
+        """
+        flushed_tail = False
+        if live_stitcher is None:
+            return False
+
+        if not cancelled:
+            tail = live_stitcher.flush_tail()
+            if tail.strip() and (speaker is not None or chunk_speaker is not None):
+                logger.info("Live: flushing %d held-back chars", len(tail))
+                if speaker is not None:
+                    speaker.feed(tail)
+                else:
+                    chunk_speaker.feed(tail)
+                flushed_tail = True
+
+        if speaker is not None:
+            if cancelled:
+                speaker.kill()
+            else:
+                codes = speaker.finish()
+                if codes != (0, 0):
+                    logger.warning("Live stream ended with errors: %s", codes)
+        if chunk_speaker is not None:
+            if cancelled:
+                chunk_speaker.stop()
+            failures = chunk_speaker.finish()
+            if failures:
+                logger.warning("%d live chunks failed to play", failures)
+        return flushed_tail
+
+    def _speak_batch(self, ctx: dict) -> None:
+        """Synthesize the full text once and play it."""
+        tts_cfg = self.config.get_section("tts")
+        tts_result = tts.synthesize(tts_cfg, ctx, skip=self._failed["tts"])
+
+        if not tts_result.success:
+            logger.error("TTS failed: %s", tts_result.error)
+            return
+
+        audio_path = tts_result.output or ctx["tts_output_path"]
+        audio_ctx = {**ctx, "audio_path": audio_path}
+        audio_cfg = self.config.get_section("audio")
+        audio_result = audio.play(audio_cfg, audio_ctx, skip=self._failed["audio"])
+        if not audio_result.success:
+            logger.error("Audio playback failed: %s", audio_result.error)

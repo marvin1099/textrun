@@ -128,117 +128,11 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         main_layout = QVBoxLayout(central)
 
-        # --- Profile selection ---
-        profile_group = QGroupBox("Profile")
-        profile_layout = QHBoxLayout(profile_group)
-
-        self.profile_combo = QComboBox()
-        self._populate_profiles()
-        self.profile_combo.currentTextChanged.connect(self._on_profile_changed)
-        profile_layout.addWidget(self.profile_combo, 1)
-
-        btn_add = QPushButton("+ New")
-        btn_add.setFixedWidth(70)
-        btn_add.clicked.connect(self._add_profile)
-        profile_layout.addWidget(btn_add)
-
-        btn_delete = QPushButton("Delete")
-        btn_delete.setFixedWidth(70)
-        btn_delete.clicked.connect(self._delete_profile)
-        profile_layout.addWidget(btn_delete)
-
-        main_layout.addWidget(profile_group)
-
-        # --- Region selector ---
-        region_group = QGroupBox("Region")
-        region_layout = QHBoxLayout(region_group)
-
-        self.region_label = QLabel("No region set (full screen)")
-        region_layout.addWidget(self.region_label, 1)
-        self._update_region_label()
-
-        btn_select = QPushButton("Select Region...")
-        btn_select.clicked.connect(self._select_region)
-        region_layout.addWidget(btn_select)
-
-        btn_clear = QPushButton("Clear")
-        btn_clear.setFixedWidth(60)
-        btn_clear.clicked.connect(self._clear_region)
-        region_layout.addWidget(btn_clear)
-
-        main_layout.addWidget(region_group)
-
-        # --- Settings overrides ---
-        settings_group = QGroupBox("Settings Override")
-        settings_layout = QHBoxLayout(settings_group)
-
-        settings_layout.addWidget(QLabel("Scroll amount:"))
-        self.scroll_spin = QSpinBox()
-        self.scroll_spin.setRange(1, 50)
-        self.scroll_spin.setValue(self.config.get("scroll_amount", 3))
-        settings_layout.addWidget(self.scroll_spin)
-
-        settings_layout.addWidget(QLabel("Scroll delay (s):"))
-        self.delay_spin = QDoubleSpinBox()
-        self.delay_spin.setRange(0.0, 30.0)
-        self.delay_spin.setDecimals(1)
-        self.delay_spin.setSingleStep(0.1)
-        self.delay_spin.setSuffix("s")
-        self.delay_spin.setValue(float(self.config.get("scroll_delay", 1.0)))
-        settings_layout.addWidget(self.delay_spin)
-
-        settings_layout.addWidget(QLabel("Max scrolls:"))
-        self.max_spin = QSpinBox()
-        self.max_spin.setRange(1, 500)
-        self.max_spin.setValue(self.config.get("max_scroll_attempts", 50))
-        settings_layout.addWidget(self.max_spin)
-
-        main_layout.addWidget(settings_group)
-
-        # --- Backend ordering (scrollable) ---
-        backends_container = QWidget()
-        backends_layout = QVBoxLayout(backends_container)
-        backends_layout.setContentsMargins(0, 0, 0, 0)
-
-        for section in ["screenshot", "scroll", "ocr", "tts", "audio"]:
-            widget = BackendOrderWidget(section)
-            chain = self.config.get_chain(section)
-            widget.set_backends(chain)
-            self._backend_widgets[section] = widget
-            backends_layout.addWidget(widget)
-
-        scroll_area = QScrollArea()
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setWidget(backends_container)
-        scroll_area.setFixedHeight(280)
-        main_layout.addWidget(scroll_area)
-
-        # --- Bottom buttons ---
-        bottom_layout = QHBoxLayout()
-
-        btn_capture = QPushButton("Start Capture")
-        btn_capture.clicked.connect(self._start_capture)
-        bottom_layout.addWidget(btn_capture)
-
-        btn_stop = QPushButton("Stop Capture")
-        btn_stop.clicked.connect(self._stop_capture)
-        bottom_layout.addWidget(btn_stop)
-
-        btn_copy = QPushButton("Copy Start Command")
-        btn_copy.clicked.connect(self._copy_command)
-        bottom_layout.addWidget(btn_copy)
-
-        bottom_layout.addStretch()
-
-        btn_apply = QPushButton("Save Config")
-        btn_apply.clicked.connect(self._save_config)
-        bottom_layout.addWidget(btn_apply)
-
-        btn_close = QPushButton("Close")
-        btn_close.clicked.connect(self.close)
-        bottom_layout.addWidget(btn_close)
-
-        main_layout.addLayout(bottom_layout)
+        main_layout.addWidget(self._build_profile_row())
+        main_layout.addWidget(self._build_region_row())
+        main_layout.addWidget(self._build_settings_row())
+        main_layout.addWidget(self._build_backend_area())
+        main_layout.addLayout(self._build_bottom_buttons())
 
         self.capture_finished.connect(self._on_capture_finished)
 
@@ -247,6 +141,114 @@ class MainWindow(QMainWindow):
         stop_trigger = self.config.get("capture_shortcut_stop", "")
         if trigger or stop_trigger:
             self._setup_global_shortcut(trigger, stop_trigger)
+
+    def _build_profile_row(self) -> QGroupBox:
+        group = QGroupBox("Profile")
+        layout = QHBoxLayout(group)
+
+        self.profile_combo = QComboBox()
+        self._populate_profiles()
+        self.profile_combo.currentTextChanged.connect(self._on_profile_changed)
+        layout.addWidget(self.profile_combo, 1)
+
+        btn_add = QPushButton("+ New")
+        btn_add.setFixedWidth(70)
+        btn_add.clicked.connect(self._add_profile)
+        layout.addWidget(btn_add)
+
+        btn_delete = QPushButton("Delete")
+        btn_delete.setFixedWidth(70)
+        btn_delete.clicked.connect(self._delete_profile)
+        layout.addWidget(btn_delete)
+        return group
+
+    def _build_region_row(self) -> QGroupBox:
+        group = QGroupBox("Region")
+        layout = QHBoxLayout(group)
+
+        self.region_label = QLabel("No region set (full screen)")
+        layout.addWidget(self.region_label, 1)
+        self._update_region_label()
+
+        btn_select = QPushButton("Select Region...")
+        btn_select.clicked.connect(self._select_region)
+        layout.addWidget(btn_select)
+
+        btn_clear = QPushButton("Clear")
+        btn_clear.setFixedWidth(60)
+        btn_clear.clicked.connect(self._clear_region)
+        layout.addWidget(btn_clear)
+        return group
+
+    def _build_settings_row(self) -> QGroupBox:
+        group = QGroupBox("Settings Override")
+        layout = QHBoxLayout(group)
+
+        layout.addWidget(QLabel("Scroll amount:"))
+        self.scroll_spin = QSpinBox()
+        self.scroll_spin.setRange(1, 50)
+        self.scroll_spin.setValue(self.config.get("scroll_amount", 3))
+        layout.addWidget(self.scroll_spin)
+
+        layout.addWidget(QLabel("Scroll delay (s):"))
+        self.delay_spin = QDoubleSpinBox()
+        self.delay_spin.setRange(0.0, 30.0)
+        self.delay_spin.setDecimals(1)
+        self.delay_spin.setSingleStep(0.1)
+        self.delay_spin.setSuffix("s")
+        self.delay_spin.setValue(float(self.config.get("scroll_delay", 1.0)))
+        layout.addWidget(self.delay_spin)
+
+        layout.addWidget(QLabel("Max scrolls:"))
+        self.max_spin = QSpinBox()
+        self.max_spin.setRange(1, 500)
+        self.max_spin.setValue(self.config.get("max_scroll_attempts", 50))
+        layout.addWidget(self.max_spin)
+        return group
+
+    def _build_backend_area(self) -> QScrollArea:
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        for section in ["screenshot", "scroll", "ocr", "tts", "audio"]:
+            widget = BackendOrderWidget(section)
+            chain = self.config.get_chain(section)
+            widget.set_backends(chain)
+            self._backend_widgets[section] = widget
+            layout.addWidget(widget)
+
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setWidget(container)
+        scroll_area.setFixedHeight(280)
+        return scroll_area
+
+    def _build_bottom_buttons(self) -> QHBoxLayout:
+        layout = QHBoxLayout()
+
+        btn_capture = QPushButton("Start Capture")
+        btn_capture.clicked.connect(self._start_capture)
+        layout.addWidget(btn_capture)
+
+        btn_stop = QPushButton("Stop Capture")
+        btn_stop.clicked.connect(self._stop_capture)
+        layout.addWidget(btn_stop)
+
+        btn_copy = QPushButton("Copy Start Command")
+        btn_copy.clicked.connect(self._copy_command)
+        layout.addWidget(btn_copy)
+
+        layout.addStretch()
+
+        btn_apply = QPushButton("Save Config")
+        btn_apply.clicked.connect(self._save_config)
+        layout.addWidget(btn_apply)
+
+        btn_close = QPushButton("Close")
+        btn_close.clicked.connect(self.close)
+        layout.addWidget(btn_close)
+        return layout
 
     def _populate_profiles(self) -> None:
         self.profile_combo.clear()
@@ -486,51 +488,17 @@ class MainWindow(QMainWindow):
             profile_data["scroll_amount"] = self.scroll_spin.value()
             profile_data["scroll_delay"] = round(self.delay_spin.value(), 1)
             profile_data["max_scroll_attempts"] = self.max_spin.value()
-
-            if self._region:
-                x, y, w, h = self._region
-                profile_data["region"] = {"x": x, "y": y, "width": w, "height": h}
-                # Save per-monitor geometry (mixed-DPI safe) for exact
-                # cropping of fullscreen captures at read time.
-                monitors = self._collect_monitors()
-                if monitors:
-                    profile_data["monitors"] = monitors
-                # Legacy aggregate fallback (older textrun versions)
-                screen = QApplication.primaryScreen()
-                if screen is not None:
-                    geo = screen.virtualGeometry()
-                    dpr = screen.devicePixelRatio()
-                    profile_data["screen_size"] = {
-                        "logical_x": geo.x(),
-                        "logical_y": geo.y(),
-                        "logical_width": geo.width(),
-                        "logical_height": geo.height(),
-                        "real_width": round(geo.width() * dpr),
-                        "real_height": round(geo.height() * dpr),
-                    }
+            self._save_region_data(profile_data)
 
             for section, widget in self._backend_widgets.items():
-                chain = widget.get_backends()
-                if section not in profile_data:
-                    profile_data[section] = {}
-                profile_data[section]["chain"] = chain
+                profile_data.setdefault(section, {})["chain"] = widget.get_backends()
 
             # Store back if it was a new profile without inherits
             if "inherits" not in profile_data and profile != "global":
                 profile_data.setdefault("inherits", "global")
 
             self.config._data.setdefault("profiles", {})[profile] = profile_data
-
-            # Build trimmed output: global stays full, profiles only keep diffs
-            save_data: dict = {
-                "global": _trim_empty(self.config._data.get("global", {}))
-            }
-            for pname in self.config.list_profiles():
-                if pname == "global":
-                    continue
-                trimmed = trim_profile(self.config._data, pname)
-                if trimmed:
-                    save_data.setdefault("profiles", {})[pname] = trimmed
+            save_data = self._build_save_data()
 
             with open(target_file, "w") as f:
                 toml.dump(save_data, f)
@@ -538,6 +506,42 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Saved to {target_file}", 3000)
         except Exception as exc:
             QMessageBox.critical(self, "Error", f"Failed to save: {exc}")
+
+    def _save_region_data(self, profile_data: dict) -> None:
+        """Write region plus per-monitor geometry from the region picker."""
+        if not self._region:
+            return
+        x, y, w, h = self._region
+        profile_data["region"] = {"x": x, "y": y, "width": w, "height": h}
+        # Save per-monitor geometry (mixed-DPI safe) for exact cropping of
+        # fullscreen captures at read time.
+        monitors = self._collect_monitors()
+        if monitors:
+            profile_data["monitors"] = monitors
+        # Legacy aggregate fallback (older textrun versions)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            geo = screen.virtualGeometry()
+            dpr = screen.devicePixelRatio()
+            profile_data["screen_size"] = {
+                "logical_x": geo.x(),
+                "logical_y": geo.y(),
+                "logical_width": geo.width(),
+                "logical_height": geo.height(),
+                "real_width": round(geo.width() * dpr),
+                "real_height": round(geo.height() * dpr),
+            }
+
+    def _build_save_data(self) -> dict:
+        """Trimmed config for writing: global full, profiles as diffs only."""
+        save_data: dict = {"global": _trim_empty(self.config._data.get("global", {}))}
+        for pname in self.config.list_profiles():
+            if pname == "global":
+                continue
+            trimmed = trim_profile(self.config._data, pname)
+            if trimmed:
+                save_data.setdefault("profiles", {})[pname] = trimmed
+        return save_data
 
 
 def _apply_app_icon(app: QGuiApplication) -> None:
