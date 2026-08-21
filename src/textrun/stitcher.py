@@ -29,8 +29,13 @@ def deduplicate_lines(existing: list[str], new_lines: list[str]) -> list[str]:
     overlap = find_overlap(existing, new_lines)
 
     if overlap > 0:
-        logger.debug("Found %d overlapping lines", overlap)
+        logger.info("Merging frame: %d overlapping lines dropped", overlap)
         return existing + new_lines[overlap:]
+
+    logger.info(
+        "Merging frame: no overlap found, appending all %d lines", len(new_lines)
+    )
+    return existing + new_lines
 
     return existing + new_lines
 

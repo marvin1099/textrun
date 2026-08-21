@@ -104,7 +104,15 @@ class Pipeline:
             ocr_result = ocr.extract_text(ocr_cfg, ocr_ctx, skip=self._failed["ocr"])
             if ocr_result.success and ocr_result.output:
                 frames.append(ocr_result.output)
-                logger.info("OCR extracted %d chars", len(ocr_result.output))
+                frame_file = output_dir / f"frame_{attempt:02d}.txt"
+                frame_file.write_text(ocr_result.output, encoding="utf-8")
+                logger.info(
+                    "OCR extracted %d chars / %d lines (saved to %s)",
+                    len(ocr_result.output),
+                    len(ocr_result.output.splitlines()),
+                    frame_file,
+                )
+                logger.debug("Frame %d text:\n%s", attempt, ocr_result.output)
             else:
                 logger.warning("OCR failed or returned empty: %s", ocr_result.error)
 
@@ -132,11 +140,16 @@ class Pipeline:
             return ""
 
         final_text = stitch_text(frames)
+        stitched_file = output_dir / "stitched.txt"
+        stitched_file.write_text(final_text, encoding="utf-8")
         logger.info(
-            "Stitched text: %d chars, %d lines",
+            "Stitched text: %d chars, %d lines (frames: %s, saved to %s)",
             len(final_text),
             len(final_text.splitlines()),
+            [f"{len(f.splitlines())} lines" for f in frames],
+            stitched_file,
         )
+        logger.debug("Final text:\n%s", final_text)
 
         # 8. TTS
         if self.ctx.get("tts_enabled", True) and final_text.strip():
