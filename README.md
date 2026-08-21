@@ -30,12 +30,26 @@ Captures screen content via screenshots, extracts text with OCR, and reads it al
 
 ```bash
 # Install textrun for your platform
-uv tool install --with 'textrun[wayland]' .    # Wayland (Sway, Hyprland, GNOME, KDE)
-uv tool install --with 'textrun[x11]' .        # X11
-uv tool install --with 'textrun[mac-win]' .    # Windows / macOS
+uv tool install 'textrun[wayland]'    # Wayland (Sway, Hyprland, GNOME, KDE)
+uv tool install 'textrun[x11]'        # X11
+uv tool install 'textrun[mac-win]'    # Windows / macOS
 ```
 
 The GUI (PySide6) is a core dependency and always included.
+
+#### From a local clone
+
+Instead of PyPI you can install straight from a checkout:
+
+```bash
+git clone https://codeberg.org/marvin1099/textrun
+cd textrun
+
+# Same as above, but pointing at the cloned repo (.):
+uv tool install --with 'textrun[wayland]' .
+uv tool install --with 'textrun[x11]' .
+uv tool install --with 'textrun[mac-win]' .
+```
 
 ### Alternative: pipx
 
