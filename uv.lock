@@ -4106,6 +4106,7 @@ dependencies = [
     { name = "imagehash" },
     { name = "pillow" },
     { name = "playsound3" },
+    { name = "pyside6" },
     { name = "toml" },
 ]
 
@@ -4116,7 +4117,6 @@ all = [
     { name = "pyautogui" },
     { name = "pynput" },
     { name = "pyscreenshot" },
-    { name = "pyside6" },
     { name = "pytesseract" },
     { name = "pyttsx3" },
     { name = "rapidocr-onnxruntime" },
@@ -4129,9 +4129,6 @@ dev = [
 displays = [
     { name = "screeninfo" },
     { name = "wlpdisplays" },
-]
-gui = [
-    { name = "pyside6" },
 ]
 mac-win = [
     { name = "pynput" },
@@ -4197,8 +4194,7 @@ requires-dist = [
     { name = "pyscreenshot", marker = "extra == 'all'", specifier = ">=3.0" },
     { name = "pyscreenshot", marker = "extra == 'screenshots-pyscreenshot'", specifier = ">=3.0" },
     { name = "pyscreenshot", marker = "extra == 'wayland'", specifier = ">=3.0" },
-    { name = "pyside6", marker = "extra == 'all'", specifier = ">=6.5" },
-    { name = "pyside6", marker = "extra == 'gui'", specifier = ">=6.5" },
+    { name = "pyside6", specifier = ">=6.5" },
     { name = "pytesseract", marker = "extra == 'all'", specifier = ">=0.3.10" },
     { name = "pytesseract", marker = "extra == 'mac-win'", specifier = ">=0.3.10" },
     { name = "pytesseract", marker = "extra == 'ocr-tesseract'", specifier = ">=0.3.10" },
@@ -4222,7 +4218,7 @@ requires-dist = [
     { name = "wlpdisplays", marker = "extra == 'displays'" },
     { name = "wlpdisplays", marker = "extra == 'wayland'" },
 ]
-provides-extras = ["ocr-tesseract", "ocr-rapid", "scroll-pyautogui", "tts-pyttsx3", "screenshots-pyscreenshot", "gui", "displays", "shortcuts", "wayland", "x11", "mac-win", "all", "dev"]
+provides-extras = ["ocr-tesseract", "ocr-rapid", "scroll-pyautogui", "tts-pyttsx3", "screenshots-pyscreenshot", "displays", "shortcuts", "wayland", "x11", "mac-win", "all", "dev"]
 
 [[package]]
 name = "toml"

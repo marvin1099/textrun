@@ -135,12 +135,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.gui or args.shortcuts:
         try:
             from textrun.gui.main_window import run_gui, run_shortcuts_daemon
-        except ImportError:
-            print(
-                "PySide6 is required for the GUI.\n"
-                "Install it with: pip install PySide6",
-                file=sys.stderr,
-            )
+        except ImportError as exc:  # pragma: no cover - broken install only
+            print(f"GUI unavailable (broken install?): {exc}", file=sys.stderr)
             sys.exit(1)
         config = load_config(args.config, profile=profile)
         if args.shortcuts:

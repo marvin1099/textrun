@@ -13,6 +13,7 @@ dependencies = [
     "Pillow>=11.0",
     "imagehash>=4.3",
     "playsound3>=3.0",
+    "PySide6>=6.5",
 ]
 
 [project.optional-dependencies]
@@ -21,7 +22,6 @@ ocr-rapid = ["rapidocr-onnxruntime"]
 scroll-pyautogui = ["pyautogui>=0.9"]
 tts-pyttsx3 = ["pyttsx3>=2.90"]
 screenshots-pyscreenshot = ["pyscreenshot>=3.0"]
-gui = ["PySide6>=6.5"]
 displays = ["wlpdisplays", "screeninfo>=0.8"]
 shortcuts = ["global-shortcut-portal", "dbus-next", "pynput"]
 
@@ -54,7 +54,6 @@ all = [
     "pyautogui>=0.9",
     "pyttsx3>=2.90",
     "pyscreenshot>=3.0",
-    "PySide6>=6.5",
     "wlpdisplays",
     "screeninfo>=0.8",
     "global-shortcut-portal",

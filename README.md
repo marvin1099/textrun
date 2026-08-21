@@ -233,7 +233,7 @@ height = 600
 
 ## GUI
 
-Requires PySide6 (install with `uv tool install "textrun[gui]"`).
+Ships with PySide6 as a core dependency — no extra install needed.
 
 ```bash
 textrun --gui
@@ -320,7 +320,6 @@ Platform bundles include everything needed for that platform:
 uv pip install "textrun[wayland]"     # OCR + screenshots for Wayland
 uv pip install "textrun[x11]"         # OCR + pyautogui for X11
 uv pip install "textrun[mac-win]"     # OCR + pyttsx3 for Windows/macOS
-uv pip install "textrun[gui]"         # PySide6 GUI
 uv pip install "textrun[all]"         # Everything
 ```
 
@@ -333,6 +332,9 @@ uv pip install "textrun[scroll-pyautogui]"  # pyautogui scroll
 uv pip install "textrun[tts-pyttsx3]"       # pyttsx3 TTS
 uv pip install "textrun[screenshots-pyscreenshot]"  # pyscreenshot
 ```
+
+PySide6 (GUI), Pillow, imagehash and playsound3 are core dependencies
+and always installed.
 
 ## License
 
