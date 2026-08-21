@@ -1,6 +1,8 @@
 """Region selection via fullscreen screenshot display.
 
-Takes a screenshot, displays it fullscreen, and lets the user draw a rectangle.
+Takes a screenshot of one monitor, displays it fullscreen on that monitor,
+and lets the user draw a rectangle. The emitted QRect is in global logical
+coordinates so it works across multi-monitor setups.
 """
 
 from __future__ import annotations
@@ -12,28 +14,79 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QRect, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QCursor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
 logger = logging.getLogger(__name__)
 
 
-def _take_screenshot() -> QPixmap | None:
-    """Take a screenshot using available tools. Returns QPixmap or None."""
-    screen = QApplication.primaryScreen()
-    if screen is None:
-        return None
+def _screen_crop_rect(
+    virtual_geo: tuple[int, int, int, int],
+    screen_geo: tuple[int, int, int, int],
+    img_size: tuple[int, int],
+) -> tuple[int, int, int, int]:
+    """Map a monitor's logical geometry into full-desktop image pixels.
 
-    # Try pyscreenshot first
+    Args:
+        virtual_geo: Virtual desktop logical rect (x, y, w, h).
+        screen_geo: Target monitor logical rect (x, y, w, h).
+        img_size: Full desktop screenshot size in real pixels (w, h).
+
+    Returns:
+        Crop rect in image pixels (x, y, w, h), clamped to the image.
+    """
+    vx, vy, vw, vh = virtual_geo
+    mx, my, mw, mh = screen_geo
+    iw, ih = img_size
+    s = iw / max(1, vw)
+    x = round((mx - vx) * s)
+    y = round((my - vy) * s)
+    w = min(round(mw * s), iw - x)
+    h = min(round(mh * s), ih - y)
+    return max(0, x), max(0, y), max(0, w), max(0, h)
+
+
+def _qimage_from_pil(img) -> QImage:
+    data = img.tobytes("raw", "RGB")
+    return QImage(
+        data, img.width, img.height, 3 * img.width, QImage.Format.Format_RGB888
+    )
+
+
+def _crop_pil_to_screen(img, screen):
+    """Crop a PIL image of the virtual desktop down to one monitor."""
+    from PySide6.QtWidgets import QApplication
+
+    primary = QApplication.primaryScreen()
+    if primary is None:
+        return img
+    vgeo = primary.virtualGeometry()
+    sgeo = screen.geometry()
+    x, y, w, h = _screen_crop_rect(
+        (vgeo.x(), vgeo.y(), vgeo.width(), vgeo.height()),
+        (sgeo.x(), sgeo.y(), sgeo.width(), sgeo.height()),
+        (img.width, img.height),
+    )
+    if (x, y, w, h) == (0, 0, 0, 0) or w <= 1 or h <= 1:
+        logger.warning("Monitor crop rect is empty; using full screenshot")
+        return img
+    return img.crop((x, y, x + w, y + h))
+
+
+def _take_screenshot(screen) -> QPixmap | None:
+    """Take a screenshot of one monitor's real pixels.
+
+    Full-desktop sources (pyscreenshot, grim) are cropped to the target
+    monitor; Qt's own grab already returns per-monitor pixels.
+    """
+    # Try pyscreenshot first (works on X11 and KDE Wayland via portal)
     try:
         import pyscreenshot as ImageGrab
 
         img = ImageGrab.grab()
-        data = img.tobytes("raw", "RGB")
-        qimg = QImage(
-            data, img.width, img.height, 3 * img.width, QImage.Format.Format_RGB888
-        )
-        return QPixmap.fromImage(qimg)
+        qimg = _qimage_from_pil(_crop_pil_to_screen(img, screen))
+        if not qimg.isNull():
+            return QPixmap.fromImage(qimg)
     except ImportError:
         pass
 
@@ -47,11 +100,11 @@ def _take_screenshot() -> QPixmap | None:
                 pixmap = QPixmap(tmp)
                 Path(tmp).unlink(missing_ok=True)
                 if not pixmap.isNull():
-                    return pixmap
+                    return pixmap  # grim cannot crop reliably; full shot fallback
         except Exception:
             pass
 
-    # Fall back to Qt screen grab
+    # Fall back to Qt screen grab (already monitor-sized)
     pixmap = screen.grabWindow(0)
     if not pixmap.isNull():
         return pixmap
@@ -78,16 +131,17 @@ def select_region(config_region: dict | None = None) -> QRect | None:
 
 
 class QtRegionSelector(QWidget):
-    """Fullscreen screenshot-based region selector.
+    """Fullscreen screenshot-based region selector for one monitor.
 
-    Takes a screenshot, displays it fullscreen with a dark overlay,
-    and lets the user draw a rectangle to pick the region.
+    Targets the monitor under the mouse cursor (the one the user clicked
+    from), shows that monitor's screenshot fullscreen on it, and emits
+    global logical coordinates.
     """
 
     region_selected = Signal(QRect)
     cancelled = Signal()
 
-    def __init__(self, parent: QWidget | None = None):
+    def __init__(self, parent: QWidget | None = None, screen=None):
         super().__init__(parent)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
@@ -100,10 +154,21 @@ class QtRegionSelector(QWidget):
         self._selecting = False
         self._rect = QRect()
         self._screenshot: QPixmap | None = None
-        self._scale = 1.0
+        self._screen = screen
+
+    def _target_screen(self):
+        """Monitor to select on: explicit, else monitor under cursor."""
+        if self._screen is not None:
+            return self._screen
+        app = QApplication.instance()
+        if app is not None:
+            at_cursor = app.screenAt(QCursor.pos())
+            if at_cursor is not None:
+                return at_cursor
+        return QApplication.primaryScreen()
 
     def start(self) -> None:
-        screen = QApplication.primaryScreen()
+        screen = self._target_screen()
         if screen is None:
             return
         geo = screen.geometry()
@@ -113,22 +178,23 @@ class QtRegionSelector(QWidget):
         self._selecting = False
         self._rect = QRect()
 
-        self._screenshot = _take_screenshot()
+        self._screenshot = _take_screenshot(screen)
 
-        # Scale screenshot to fit widget (handles HiDPI scaling)
+        # Screenshot is already this monitor's pixels; scale 1:1 into the
+        # widget so widget-local coords == monitor-relative logical coords.
         if self._screenshot is not None and not self._screenshot.isNull():
-            native_size = self._screenshot.size()
-            target_size = geo.size()
-            self._scale = min(
-                target_size.width() / native_size.width(),
-                target_size.height() / native_size.height(),
-            )
             self._screenshot = self._screenshot.scaled(
-                target_size,
-                Qt.AspectRatioMode.KeepAspectRatio,
+                geo.size(),
+                Qt.AspectRatioMode.IgnoreAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
 
+        logger.info(
+            "Region selector on %s (%dx%d)",
+            screen.name(),
+            geo.width(),
+            geo.height(),
+        )
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.showFullScreen()
         self.raise_()
