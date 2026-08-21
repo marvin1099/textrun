@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from textrun.gui.region_selector import _screen_crop_rect
+import pytest
+
+pytest.importorskip(
+    "PySide6.QtCore", reason="PySide6 not installed (textrun[gui])"
+)
+
+from textrun.gui.region_selector import _screen_crop_rect  # noqa: E402
 
 
 class TestScreenCropRect:
