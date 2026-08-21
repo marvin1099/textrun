@@ -111,6 +111,20 @@ class TestConfig:
         assert ctx["region"]["x"] == 10
         assert ctx["region_str"] == "10,20 800x600"
 
+    def test_build_context_tts_volume_defaults(self):
+        ctx = Config({}).build_context()
+        assert ctx["tts_volume"] == 100
+        assert ctx["tts_volume_pa"] == 65536
+
+    def test_build_context_tts_volume_percent(self):
+        ctx = Config({"global": {"tts_volume": 40}}).build_context()
+        assert ctx["tts_volume"] == 40
+        assert ctx["tts_volume_pa"] == round(40 / 100 * 65536)
+
+    def test_build_context_tts_volume_clamped(self):
+        ctx = Config({"global": {"tts_volume": 500}}).build_context()
+        assert ctx["tts_volume_pa"] == 65536
+
     def test_list_profiles(self):
         data = {
             "global": {},

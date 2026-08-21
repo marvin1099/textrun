@@ -209,6 +209,10 @@ class Config:
             ),
             "piper_rate": self.get("piper_rate", 22050),
         }
+        # TTS volume: percent for ffplay/mpv, linear 0-65536 for paplay
+        vol = self.get("tts_volume", 100)
+        ctx["tts_volume"] = vol
+        ctx["tts_volume_pa"] = max(0, min(65536, round(vol / 100 * 65536)))
         # Include region from profile config if set
         region = self.get("region")
         if region:

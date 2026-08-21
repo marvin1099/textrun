@@ -112,6 +112,10 @@ chain = ["speechd", "pyttsx3", "piper-stream", "piper", "espeak-ng"]
 # wait until capture finishes.
 live = false
 live_queue_chunks = true
+# TTS volume in percent (100 = normal). Applied by players that support
+# it: {tts_volume} (percent, ffplay/mpv) or {tts_volume_pa}
+# (linear 0-65536, paplay/pactl). Native TTS engines ignore it.
+tts_volume = 100
 
 [global.tts.backends.speechd]
 type = "adapter"
@@ -132,6 +136,7 @@ player_args = [
     "--raw",
     "--rate={piper_rate}",
     "--channels=1",
+    "--volume={tts_volume_pa}",
     "--format=s16le",
 ]
 
@@ -164,7 +169,7 @@ function = "playsound3_play"
 [global.audio.backends.mpv]
 type = "command"
 program = "mpv"
-args = ["--vo=null", "--no-video", "--no-terminal", "{audio_path}"]
+args = ["--vo=null", "--no-video", "--no-terminal", "--volume={tts_volume}", "{audio_path}"]
 stdout = false
 stderr = true
 env = {}
@@ -172,7 +177,7 @@ env = {}
 [global.audio.backends.ffplay]
 type = "command"
 program = "ffplay"
-args = ["-v", "0", "-nodisp", "-autoexit", "{audio_path}"]
+args = ["-v", "0", "-nodisp", "-autoexit", "-volume", "{tts_volume}", "{audio_path}"]
 stdout = false
 stderr = true
 env = {}

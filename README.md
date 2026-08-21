@@ -112,6 +112,7 @@ scroll_delay = 1.0
 max_scroll_attempts = 50
 language = "eng"
 tts_enabled = true
+tts_volume = 100               # percent; {tts_volume}/{tts_volume_pa} placeholders
 
 # Screenshot backend chain
 [global.screenshot]
@@ -282,9 +283,20 @@ Features:
 
 | Order | Backend | Type | Notes |
 |-------|---------|------|-------|
-| 1 | playsound3 | adapter | Cross-platform via GStreamer |
-| 2 | mpv | command | Plays anything |
-| 3 | ffplay | command | Fallback |
+| 1 | playsound3 | adapter | Cross-platform via GStreamer (no volume support) |
+| 2 | mpv | command | Plays anything, honors `tts_volume` |
+| 3 | ffplay | command | Fallback, honors `tts_volume` |
+
+### Volume
+
+`tts_volume` (percent, default 100) is set in `[global]` and inherited by
+profiles. It reaches backends as template placeholders:
+
+- `{tts_volume}` — percent, for ffplay (`-volume`) and mpv (`--volume=`)
+- `{tts_volume_pa}` — linear 0–65536, for paplay (`--volume=`) and pactl
+
+The piper-stream player and the mpv/ffplay audio backends use these by
+default. Native TTS engines (speechd, pyttsx3) and playsound3 ignore it.
 
 ## Optional dependencies
 
