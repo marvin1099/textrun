@@ -5,6 +5,8 @@ Captures screen content via screenshots, extracts text with OCR, and reads it al
 
 **Repository:** [Codeberg](https://codeberg.org/marvin1099/textrun-ocr-reader) (main) · [GitHub](https://github.com/marvin1099/textrun-ocr-reader) (mirror)
 
+**Created in heavy cooperation with AI**
+
 ## Features
 
 - **OCR from screen** — capture any region or full screen, extract text
