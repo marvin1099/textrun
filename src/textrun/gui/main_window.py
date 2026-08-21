@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import sys
 import threading
+from pathlib import Path
 
 from PySide6.QtCore import QByteArray, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
@@ -45,6 +46,36 @@ from textrun.config import (
 from textrun.gui.region_selector import QtRegionSelector, select_region
 
 logger = logging.getLogger(__name__)
+
+STATE_FILENAME = "gui_state.toml"
+
+
+def _state_file() -> Path:
+    return get_config_dir() / STATE_FILENAME
+
+
+def load_last_profile() -> str | None:
+    """Return the profile selected in the last GUI session, if any."""
+    import toml
+
+    try:
+        data = toml.load(_state_file())
+    except (FileNotFoundError, toml.TomlDecodeError, OSError):
+        return None
+    name = data.get("gui", {}).get("last_profile")
+    return str(name) if name else None
+
+
+def save_last_profile(name: str) -> None:
+    """Persist the selected profile for the next GUI start."""
+    import toml
+
+    try:
+        _state_file().parent.mkdir(parents=True, exist_ok=True)
+        with open(_state_file(), "w") as f:
+            toml.dump({"gui": {"last_profile": name}}, f)
+    except OSError as exc:  # non-fatal: remembering is best-effort
+        logger.debug("Could not save last profile: %s", exc)
 
 
 class BackendOrderWidget(QWidget):
@@ -135,6 +166,11 @@ class MainWindow(QMainWindow):
         main_layout.addLayout(self._build_bottom_buttons())
 
         self.capture_finished.connect(self._on_capture_finished)
+
+        # Restore the profile selected in the last GUI session
+        last = load_last_profile()
+        if last and self.profile_combo.findText(last) >= 0:
+            self.profile_combo.setCurrentText(last)
 
         # Global shortcuts to start/stop capturing (portal / pynput)
         trigger = self.config.get("capture_shortcut", "")
@@ -261,6 +297,7 @@ class MainWindow(QMainWindow):
         self.profile_combo.setCurrentIndex(idx)
 
     def _on_profile_changed(self, name: str) -> None:
+        save_last_profile(name)
         # Reload config for this profile from in-memory data
         self.config = Config(self.config._data, profile=name)
         self.scroll_spin.setValue(self.config.get("scroll_amount", 3))

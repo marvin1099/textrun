@@ -6,6 +6,32 @@ from textrun.gui.region_selector import _screen_crop_rect
 from textrun.gui.shortcuts import _to_pynput_combo
 
 
+class TestLastProfileState:
+    def test_round_trip(self, monkeypatch, tmp_path):
+        import textrun.gui.main_window as mw
+
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        assert mw.load_last_profile() is None  # nothing saved yet
+
+        mw.save_last_profile("wayland")
+        assert mw.load_last_profile() == "wayland"
+
+    def test_missing_file_returns_none(self, monkeypatch, tmp_path):
+        import textrun.gui.main_window as mw
+
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "nonexistent"))
+        assert mw.load_last_profile() is None
+
+    def test_corrupt_file_returns_none(self, monkeypatch, tmp_path):
+        import textrun.gui.main_window as mw
+
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        cfg_dir = tmp_path / "textrun"
+        cfg_dir.mkdir()
+        (cfg_dir / "gui_state.toml").write_text("not [valid toml", encoding="utf-8")
+        assert mw.load_last_profile() is None
+
+
 class TestApplyAppIcon:
     def test_sets_icon_and_desktop_file(self, monkeypatch):
         import pytest
