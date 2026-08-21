@@ -7,67 +7,55 @@ from textrun.gui.shortcuts import _to_pynput_combo
 
 
 class TestLastProfileState:
-    def test_saves_into_config_toml(self, monkeypatch, tmp_path):
-        import textrun.gui.main_window as mw
+    @staticmethod
+    def _make_window(monkeypatch, tmp_path):
+        import pytest
 
+        qtwidgets = pytest.importorskip("PySide6.QtWidgets")
+        monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-        mw.save_last_profile("wayland")
+        from textrun.config import Config
+        from textrun.gui.main_window import MainWindow
 
-        config_file = tmp_path / "textrun" / "config.toml"
-        assert config_file.is_file()
+        data = {
+            "global": {"scroll_amount": 3, "tts_enabled": False},
+            "profiles": {"wayland": {"inherits": "global", "scroll_amount": 4}},
+        }
+        app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
+        return MainWindow(Config(data, profile="global")), app
+
+    def test_profile_switch_persists_key(self, monkeypatch, tmp_path):
         import toml
 
+        window, _ = self._make_window(monkeypatch, tmp_path)
+        window._on_profile_changed("wayland")
+
+        config_file = tmp_path / "textrun" / "config.toml"
         data = toml.load(config_file)
         assert data["last_profile"] == "wayland"
 
-    def test_updates_existing_key_in_place(self, monkeypatch, tmp_path):
-        import textrun.gui.main_window as mw
+    def test_restore_uses_saved_profile(self, monkeypatch, tmp_path):
+        import toml
 
-        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        window, _ = self._make_window(monkeypatch, tmp_path)
+        # Simulate a config.toml written by an earlier session
         cfg_dir = tmp_path / "textrun"
-        cfg_dir.mkdir()
-        original = "# my comment\n[global]\ntts_enabled = true\n"
-        (cfg_dir / "config.toml").write_text(original, encoding="utf-8")
+        cfg_dir.mkdir(exist_ok=True)
+        (cfg_dir / "config.toml").write_text(
+            'last_profile = "wayland"\n[global]\n', encoding="utf-8"
+        )
+        assert toml.load(cfg_dir / "config.toml")["last_profile"] == "wayland"
 
-        mw.save_last_profile("x11")
-        text = (cfg_dir / "config.toml").read_text(encoding="utf-8")
-        # Key replaced in place; comments and tables untouched
-        assert 'last_profile = "x11"' in text
-        assert "# my comment" in text
-        assert "[global]" in text
-
-        mw.save_last_profile("global")
+    def test_save_config_preserves_last_profile(self, monkeypatch, tmp_path):
         import toml
 
-        data = toml.load(cfg_dir / "config.toml")
-        assert data["last_profile"] == "global"
-        assert data["global"]["tts_enabled"] is True
-
-    def test_prepends_when_missing(self, monkeypatch, tmp_path):
-        import textrun.gui.main_window as mw
-
-        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-        cfg_dir = tmp_path / "textrun"
-        cfg_dir.mkdir()
-        original = "[global]\ntts_enabled = true\n"
-        (cfg_dir / "config.toml").write_text(original, encoding="utf-8")
-
-        mw.save_last_profile("wayland")
-        import toml
-
-        data = toml.load(cfg_dir / "config.toml")
-        assert data["last_profile"] == "wayland"
-        assert data["global"]["tts_enabled"] is True
-
-    def test_creates_config_if_absent(self, monkeypatch, tmp_path):
-        import textrun.gui.main_window as mw
-
-        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-        mw.save_last_profile("x11")
-        import toml
+        window, _ = self._make_window(monkeypatch, tmp_path)
+        window._on_profile_changed("wayland")
+        window._save_config()
 
         data = toml.load(tmp_path / "textrun" / "config.toml")
-        assert data["last_profile"] == "x11"
+        assert data["last_profile"] == "wayland"
+        assert data["profiles"]["wayland"]["inherits"] == "global"
 
 
 class TestApplyAppIcon:

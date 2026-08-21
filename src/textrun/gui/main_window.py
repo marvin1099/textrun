@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import sys
 import threading
+from pathlib import Path
 
 from PySide6.QtCore import QByteArray, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
@@ -39,38 +40,12 @@ from textrun.config import (
     _trim_empty,
     detect_profile,
     get_config_dir,
-    get_config_file,
     load_config,
     trim_profile,
 )
 from textrun.gui.region_selector import QtRegionSelector, select_region
 
 logger = logging.getLogger(__name__)
-
-
-def save_last_profile(name: str) -> None:
-    """Persist the selected profile as a top-level key in config.toml.
-
-    Edits only that one line so the rest of the user's file (comments,
-    ordering) stays untouched; a full rewrite would reformat everything.
-    """
-    import re
-
-    path = get_config_file()
-    line = f'last_profile = "{name}"'
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path.exists():
-            text = path.read_text(encoding="utf-8")
-            new_text, n = re.subn(r"(?m)^last_profile\s*=.*$", line, text, count=1)
-            if not n:
-                # Top-level keys must precede all table headers -> prepend
-                new_text = f"{line}\n{text}"
-        else:
-            new_text = f"{line}\n"
-        path.write_text(new_text, encoding="utf-8")
-    except OSError as exc:  # non-fatal: remembering is best-effort
-        logger.debug("Could not save last profile: %s", exc)
 
 
 class BackendOrderWidget(QWidget):
@@ -294,9 +269,12 @@ class MainWindow(QMainWindow):
 
     def _on_profile_changed(self, name: str) -> None:
         self.config._data["last_profile"] = name
-        save_last_profile(name)
         # Reload config for this profile from in-memory data
         self.config = Config(self.config._data, profile=name)
+        try:
+            self._write_config_file()
+        except Exception as exc:  # best-effort: remembering is not critical
+            logger.debug("Could not persist last profile: %s", exc)
         self.scroll_spin.setValue(self.config.get("scroll_amount", 3))
         self.delay_spin.setValue(float(self.config.get("scroll_delay", 1.0)))
         self.max_spin.setValue(self.config.get("max_scroll_attempts", 50))
@@ -508,13 +486,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Copied: {cmd}", 3000)
 
     def _save_config(self) -> None:
-        target_dir = get_config_dir()
-        target_dir.mkdir(parents=True, exist_ok=True)
-        target_file = target_dir / CONFIG_FILENAME
-
         try:
-            import toml
-
             # Update current profile settings from GUI widgets
             profile = self.profile_combo.currentText()
             profile_data = self.config._data.setdefault("profiles", {}).get(profile, {})
@@ -532,14 +504,22 @@ class MainWindow(QMainWindow):
                 profile_data.setdefault("inherits", "global")
 
             self.config._data.setdefault("profiles", {})[profile] = profile_data
-            save_data = self._build_save_data()
 
-            with open(target_file, "w") as f:
-                toml.dump(save_data, f)
-
+            target_file = self._write_config_file()
             self.statusBar().showMessage(f"Saved to {target_file}", 3000)
         except Exception as exc:
             QMessageBox.critical(self, "Error", f"Failed to save: {exc}")
+
+    def _write_config_file(self) -> Path:
+        """Serialize the in-memory config (trimmed) to config.toml."""
+        import toml
+
+        target_dir = get_config_dir()
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target_file = target_dir / CONFIG_FILENAME
+        with open(target_file, "w") as f:
+            toml.dump(self._build_save_data(), f)
+        return target_file
 
     def _save_region_data(self, profile_data: dict) -> None:
         """Write region plus per-monitor geometry from the region picker."""
