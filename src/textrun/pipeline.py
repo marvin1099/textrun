@@ -1,12 +1,14 @@
-"""Pipeline orchestrator: capture -> scroll -> diff -> OCR -> readback."""
+"""Pipeline orchestration with overlapped capture, OCR, and readback stages."""
 
 from __future__ import annotations
 
 import logging
+import queue
 import shutil
 import tempfile
 import threading
 from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 
 from textrun.adapters import crop_to_region, stop_active_speech
@@ -19,13 +21,23 @@ from textrun.stitcher import LiveStitcher, stitch_text
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class _CapturedFrame:
+    """Immutable screenshot job passed from capture to OCR."""
+
+    attempt: int
+    image_path: str
+    context: dict
+
+
 class Pipeline:
-    """Orchestrates one capture and its independently controlled readback."""
+    """Orchestrate capture/scroll, ordered OCR, and independent readback."""
 
     def __init__(self, config: Config, cancel_event: threading.Event | None = None):
         self.config = config
         self.ctx = config.build_context()
         self._legacy_cancel_event = cancel_event
+        self._stop_all_event = threading.Event()
         self._failed: dict[str, set[str]] = {
             "screenshot": set(),
             "scroll": set(),
@@ -53,6 +65,7 @@ class Pipeline:
 
     def stop_all(self) -> bool:
         """Stop capture and readback immediately."""
+        self._stop_all_event.set()
         return self.reader.stop_all()
 
     def stop(self) -> bool:
@@ -97,7 +110,6 @@ class Pipeline:
 
         frames: list[str] = []
         final_text = ""
-        attempt = 0
         max_attempts = self.ctx["max_scroll_attempts"]
         tts_cfg = self.config.get_section("tts")
         tts_enabled = bool(self.ctx.get("tts_enabled", True))
@@ -114,76 +126,62 @@ class Pipeline:
             def watch_legacy_cancel() -> None:
                 while not watcher_done.wait(0.05):
                     if self._legacy_cancel_event.is_set():
-                        self.reader.stop_all()
+                        self.stop_all()
                         return
 
             watcher = threading.Thread(target=watch_legacy_cancel, daemon=True)
             watcher.start()
 
         logger.info("Starting capture loop (max %d attempts)", max_attempts)
-        try:
-            while attempt < max_attempts:
-                if self.reader.capture_stop_requested:
-                    logger.info("Capture stopped by request")
-                    break
-                attempt += 1
-                logger.info("--- Attempt %d/%d ---", attempt, max_attempts)
+        jobs: queue.Queue[_CapturedFrame] = queue.Queue(maxsize=1)
+        producer_done = threading.Event()
+        producer_error: list[BaseException] = []
+        producer_attempts = [0]
 
-                ctx = {
-                    **self.ctx,
-                    "output_path": self._screenshot_path,
-                    "tts_output_path": self._tts_path,
-                    "cancel_event": self.reader.capture_stop_event,
-                }
-
-                # 1. Capture screenshot.
-                ss_cfg = self.config.get_section("screenshot")
-                if (
-                    ctx.get("region")
-                    and "grim-region" not in ss_cfg.get("backends", {})
-                    and "grim-region" not in self._failed["screenshot"]
-                ):
-                    ss_cfg = self._inject_region_backend(ss_cfg, ctx)
-                result = screenshot.capture(
-                    ss_cfg, ctx, skip=self._failed["screenshot"]
+        def produce_frames() -> None:
+            try:
+                producer_attempts[0] = self._capture_frames(
+                    jobs,
+                    output_dir=output_dir,
+                    prev_screenshot=prev_screenshot,
+                    max_attempts=max_attempts,
                 )
-                if not result.success:
-                    if not result.cancelled:
-                        self.last_error = f"Screenshot failed: {result.error}"
-                        logger.error("%s", self.last_error)
+            except BaseException as exc:
+                producer_error.append(exc)
+            finally:
+                producer_done.set()
+
+        producer = threading.Thread(
+            target=produce_frames,
+            name="textrun-capture",
+            daemon=True,
+        )
+        try:
+            producer.start()
+            while True:
+                if self._stop_all_event.is_set():
                     break
-
-                if self.reader.capture_stop_requested:
-                    break
-                logger.info("Screenshot captured: %s", self._screenshot_path)
-
-                # Crop once centrally as a guard for backends without region support.
-                if ctx.get("region"):
-                    crop_to_region(
-                        self._screenshot_path,
-                        ctx["region"],
-                        self.ctx.get("screen_size"),
-                        self.ctx.get("config_monitors"),
-                    )
-
-                # 2. Stop when the visible content has not changed.
-                if attempt > 1 and Path(prev_screenshot).is_file():
-                    diff_threshold = self.ctx.get("diff_threshold", 5)
-                    if not images_differ(
-                        prev_screenshot, self._screenshot_path, diff_threshold
-                    ):
-                        logger.info("No change detected, stopping capture loop")
+                try:
+                    frame = jobs.get(timeout=0.05)
+                except queue.Empty:
+                    if producer_done.is_set():
                         break
+                    continue
+                if self._stop_all_event.is_set():
+                    break
 
-                # 3. OCR the screenshot and append confirmed live text.
                 ocr_cfg = self.config.get_section("ocr")
-                ocr_ctx = {**ctx, "image_path": self._screenshot_path}
+                ocr_ctx = {
+                    **frame.context,
+                    "image_path": frame.image_path,
+                    "cancel_event": self._stop_all_event,
+                }
                 ocr_result = ocr.extract_text(
                     ocr_cfg, ocr_ctx, skip=self._failed["ocr"]
                 )
                 if ocr_result.success and ocr_result.output:
                     frames.append(ocr_result.output)
-                    frame_file = output_dir / f"frame_{attempt:02d}.txt"
+                    frame_file = output_dir / f"frame_{frame.attempt:02d}.txt"
                     frame_file.write_text(ocr_result.output, encoding="utf-8")
                     logger.info(
                         "OCR extracted %d chars / %d lines (saved to %s)",
@@ -191,39 +189,21 @@ class Pipeline:
                         len(ocr_result.output.splitlines()),
                         frame_file,
                     )
-                    logger.debug("Frame %d text:\n%s", attempt, ocr_result.output)
+                    logger.debug(
+                        "Frame %d text:\n%s", frame.attempt, ocr_result.output
+                    )
                     delta = live_stitcher.add_frame(ocr_result.output.splitlines())
                     if delta:
                         self.reader.append_text(delta)
-                else:
-                    logger.warning("OCR failed or returned empty: %s", ocr_result.error)
+                elif not ocr_result.cancelled:
+                    logger.warning(
+                        "OCR failed or returned empty: %s", ocr_result.error
+                    )
 
-                # Preserve the last completed frame for the next image diff.
-                if Path(self._screenshot_path).is_file():
-                    shutil.copy2(self._screenshot_path, prev_screenshot)
-
-                # Never scroll after a stop request or the final permitted frame.
-                if self.reader.capture_stop_requested or attempt >= max_attempts:
-                    break
-
-                # 4. Scroll and settle before the next capture.
-                scroll_cfg = self.config.get_section("scroll")
-                scroll_result = scroll.scroll(
-                    scroll_cfg, ctx, skip=self._failed["scroll"]
-                )
-                if not scroll_result.success:
-                    if not scroll_result.cancelled:
-                        self.last_error = f"Scroll failed: {scroll_result.error}"
-                        logger.error("%s", self.last_error)
-                    break
-                if self.reader.capture_stop_requested:
-                    break
-                delay = self.ctx.get("scroll_delay", 1.0)
-                logger.debug("Waiting %.1fs for scroll", delay)
-                if self.reader.wait_for_capture_stop(delay):
-                    logger.info("Capture stopped during settle wait")
-                    break
-
+            producer.join()
+            if producer_error:
+                raise producer_error[0]
+            attempt = producer_attempts[0]
             logger.info("Capture loop finished after %d attempts", attempt)
             if frames:
                 final_text = stitch_text(frames)
@@ -248,7 +228,9 @@ class Pipeline:
             return final_text
         except BaseException:
             # Ensure no active readback survives an exceptional or interrupted run.
-            self.reader.stop_all()
+            self.stop_all()
+            if producer.is_alive():
+                producer.join(timeout=2)
             self.reader.finish_capture(final_text)
             self.reader.wait_until_finished(timeout=2)
             raise
@@ -256,6 +238,106 @@ class Pipeline:
             watcher_done.set()
             if watcher is not None:
                 watcher.join(timeout=0.2)
+
+    def _capture_frames(
+        self,
+        jobs: queue.Queue[_CapturedFrame],
+        *,
+        output_dir: Path,
+        prev_screenshot: str,
+        max_attempts: int,
+    ) -> int:
+        """Capture, diff, scroll, and enqueue immutable frames in order."""
+        attempt = 0
+        while attempt < max_attempts:
+            if self.reader.capture_stop_requested or self._stop_all_event.is_set():
+                logger.info("Capture stopped by request")
+                break
+            attempt += 1
+            logger.info("--- Attempt %d/%d ---", attempt, max_attempts)
+
+            image_path = str(output_dir / f"screenshot_{attempt:02d}.png")
+            ctx = {
+                **self.ctx,
+                "output_path": image_path,
+                "tts_output_path": self._tts_path,
+                "cancel_event": self.reader.capture_stop_event,
+            }
+
+            ss_cfg = self.config.get_section("screenshot")
+            if (
+                ctx.get("region")
+                and "grim-region" not in ss_cfg.get("backends", {})
+                and "grim-region" not in self._failed["screenshot"]
+            ):
+                ss_cfg = self._inject_region_backend(ss_cfg, ctx)
+            result = screenshot.capture(
+                ss_cfg, ctx, skip=self._failed["screenshot"]
+            )
+            if not result.success:
+                if not result.cancelled:
+                    self.last_error = f"Screenshot failed: {result.error}"
+                    logger.error("%s", self.last_error)
+                break
+            if self._stop_all_event.is_set():
+                break
+            logger.info("Screenshot captured: %s", image_path)
+
+            if ctx.get("region"):
+                crop_to_region(
+                    image_path,
+                    ctx["region"],
+                    self.ctx.get("screen_size"),
+                    self.ctx.get("config_monitors"),
+                )
+
+            if attempt > 1 and Path(prev_screenshot).is_file():
+                diff_threshold = self.ctx.get("diff_threshold", 5)
+                if not images_differ(prev_screenshot, image_path, diff_threshold):
+                    logger.info("No change detected, stopping capture loop")
+                    break
+
+            if Path(image_path).is_file():
+                shutil.copy2(image_path, prev_screenshot)
+
+            # Only publish accepted, fully cropped captures to concurrent readback.
+            self._screenshot_path = image_path
+            frame = _CapturedFrame(attempt, image_path, ctx)
+            while not self._stop_all_event.is_set():
+                try:
+                    jobs.put(frame, timeout=0.05)
+                    break
+                except queue.Full:
+                    continue
+            else:
+                break
+
+            # A completed screenshot is queued even if Stop Capture arrives
+            # during the capture; no new scroll is started after the request.
+            if (
+                self.reader.capture_stop_requested
+                or self._stop_all_event.is_set()
+                or attempt >= max_attempts
+            ):
+                break
+
+            scroll_cfg = self.config.get_section("scroll")
+            scroll_result = scroll.scroll(
+                scroll_cfg, ctx, skip=self._failed["scroll"]
+            )
+            if not scroll_result.success:
+                if not scroll_result.cancelled:
+                    self.last_error = f"Scroll failed: {scroll_result.error}"
+                    logger.error("%s", self.last_error)
+                break
+            if self.reader.capture_stop_requested or self._stop_all_event.is_set():
+                break
+            delay = self.ctx.get("scroll_delay", 1.0)
+            logger.debug("Waiting %.1fs for scroll", delay)
+            if self.reader.wait_for_capture_stop(delay):
+                logger.info("Capture stopped during settle wait")
+                break
+        return attempt
 
     def _speak_line(self, text: str, cancel_event: threading.Event) -> bool:
         """Speak one line via the configured TTS/audio fallback chains."""

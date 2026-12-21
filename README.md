@@ -400,6 +400,10 @@ Each run writes intermediate screenshots and text to a private, unique
 subdirectory under `output_dir`, preventing concurrent runs from overwriting
 one another.
 
+Capture/scroll and OCR overlap through a bounded queue, while OCR results remain
+in capture order. **Stop Capture** drains frames already captured before
+finishing; **Stop All** discards queued OCR work and stops readback.
+
 ## Optional dependencies
 
 Platform bundles include everything needed for that platform:
