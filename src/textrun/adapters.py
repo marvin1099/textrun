@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -18,6 +19,8 @@ logger = logging.getLogger(__name__)
 # instance avoids per-chunk init cost during live chunked playback.
 _speechd_clients: dict[int, Any] = {}
 _pyttsx3_engines: dict[int, Any] = {}
+_cache_lock = threading.RLock()
+_rapidocr_engine: Any = None
 
 
 def _drop_cached(cache: dict, key: int) -> None:
@@ -33,17 +36,41 @@ def speechd_say(context: dict[str, Any]) -> str:
     import speechd
 
     key = threading.get_ident()
-    client = _speechd_clients.get(key)
-    if client is None:
-        client = speechd.Client()
-        _speechd_clients[key] = client
+    with _cache_lock:
+        client = _speechd_clients.get(key)
+        if client is None:
+            client = speechd.Client()
+            _speechd_clients[key] = client
 
     try:
         client.set_output_module(context.get("speechd_module", "pico"))
         client.set_language(context.get("language", "eng"))
-        client.speak(text)
+        finished = threading.Event()
+
+        def on_event(event_type, **_kwargs) -> None:
+            if event_type in (
+                speechd.CallbackType.END,
+                speechd.CallbackType.CANCEL,
+            ):
+                finished.set()
+
+        client.speak(
+            text,
+            callback=on_event,
+            event_types=(speechd.CallbackType.END, speechd.CallbackType.CANCEL),
+        )
+        cancel_event = context.get("cancel_event")
+        deadline = time.monotonic() + float(context.get("speech_timeout", 300))
+        while not finished.wait(0.05):
+            if cancel_event is not None and cancel_event.is_set():
+                client.cancel()
+                return ""
+            if time.monotonic() >= deadline:
+                client.cancel()
+                raise TimeoutError("speech-dispatcher utterance timed out")
     except Exception as exc:
-        _drop_cached(_speechd_clients, key)
+        with _cache_lock:
+            _drop_cached(_speechd_clients, key)
         try:
             client.close()
         except Exception:
@@ -62,16 +89,17 @@ def pyttsx3_say(context: dict[str, Any]) -> str:
     import pyttsx3
 
     key = threading.get_ident()
-    engine = _pyttsx3_engines.get(key)
-    if engine is None:
-        engine = pyttsx3.init()
-        _pyttsx3_engines[key] = engine
-        rate = context.get("pyttsx3_rate")
-        if rate is not None:
-            engine.setProperty("rate", rate)
-        volume = context.get("pyttsx3_volume")
-        if volume is not None:
-            engine.setProperty("volume", volume)
+    with _cache_lock:
+        engine = _pyttsx3_engines.get(key)
+        if engine is None:
+            engine = pyttsx3.init()
+            _pyttsx3_engines[key] = engine
+            rate = context.get("pyttsx3_rate")
+            if rate is not None:
+                engine.setProperty("rate", rate)
+            volume = context.get("pyttsx3_volume")
+            if volume is not None:
+                engine.setProperty("volume", volume)
 
     try:
         engine.say(text)
@@ -83,6 +111,23 @@ def pyttsx3_say(context: dict[str, Any]) -> str:
     return text
 
 
+def stop_active_speech() -> None:
+    """Best-effort immediate cancellation for stateful native TTS engines."""
+    with _cache_lock:
+        clients = list(_speechd_clients.values())
+        engines = list(_pyttsx3_engines.values())
+    for client in clients:
+        try:
+            client.cancel()
+        except Exception as exc:
+            logger.debug("Could not cancel speech-dispatcher: %s", exc)
+    for engine in engines:
+        try:
+            engine.stop()
+        except Exception as exc:
+            logger.debug("Could not stop pyttsx3: %s", exc)
+
+
 def playsound3_play(context: dict[str, Any]) -> str:
     """Play an audio file using playsound3."""
     path = context.get("audio_path", "")
@@ -91,7 +136,14 @@ def playsound3_play(context: dict[str, Any]) -> str:
 
     from playsound3 import playsound
 
-    playsound(path)
+    sound = playsound(path, block=False)
+    cancel_event = context.get("cancel_event")
+    while sound.is_alive():
+        if cancel_event is not None and cancel_event.is_set():
+            sound.stop()
+            break
+        time.sleep(0.05)
+    sound.wait()
     return path
 
 
@@ -113,7 +165,8 @@ def crop_to_region(
 
     from textrun.monitors import get_monitors, region_crop_rect, single_from_screen_size
 
-    img = Image.open(path)
+    with Image.open(path) as source:
+        img = source.copy()
     mons = get_monitors(config_monitors=config_monitors)
     if mons is None and screen_size:
         # Legacy aggregate info: missing real dims come from the capture
@@ -151,7 +204,12 @@ def pyscreenshot_capture(context: dict[str, Any]) -> str:
     img = ImageGrab.grab()
     img.save(output_path)
     if region:
-        crop_to_region(output_path, region, context.get("screen_size"))
+        crop_to_region(
+            output_path,
+            region,
+            context.get("screen_size"),
+            context.get("config_monitors"),
+        )
     return output_path
 
 
@@ -161,8 +219,40 @@ def pyautogui_scroll(context: dict[str, Any]) -> str:
 
     import pyautogui
 
-    pyautogui.scroll(amount)
+    # PyAutoGUI uses positive values for up and negative values for down.
+    pyautogui.scroll(-amount)
     return f"scrolled {amount}"
+
+
+def rapidocr_extract(context: dict[str, Any]) -> str:
+    """Extract normalized text using a cached RapidOCR engine."""
+    global _rapidocr_engine
+    image_path = context.get("image_path", "")
+    if not image_path:
+        raise RuntimeError("No image_path provided")
+
+    from rapidocr_onnxruntime import RapidOCR
+
+    with _cache_lock:
+        if _rapidocr_engine is None:
+            _rapidocr_engine = RapidOCR()
+        engine = _rapidocr_engine
+    result = engine(image_path)
+    predictions = result[0] if isinstance(result, tuple) else result
+    if not predictions:
+        return ""
+
+    lines = []
+    for item in predictions:
+        if isinstance(item, dict):
+            text = item.get("text", "")
+        elif isinstance(item, (list, tuple)) and len(item) > 1:
+            text = item[1]
+        else:
+            text = item
+        if text:
+            lines.append(str(text))
+    return "\n".join(lines)
 
 
 def pyautogui_screenshot(context: dict[str, Any]) -> str:

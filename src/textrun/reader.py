@@ -1,0 +1,402 @@
+"""Thread-safe transcript and playback controls for one reader session."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ReaderSnapshot:
+    """Public, immutable view of the current reader session."""
+
+    text: str
+    current_line: int | None
+    total_lines: int
+    capture_finished: bool
+    capture_stop_requested: bool
+    reading_enabled: bool
+    speaking: bool
+    status: str
+    last_error: str | None
+
+
+class ReaderSession:
+    """Coordinate captured lines, speech playback, and reader navigation.
+
+    ``speak_line`` is called serially on a worker thread with a cancellation
+    event for the current line. Navigation cancels the in-flight line before
+    moving the cursor. The capture producer can append stable text while that
+    worker is reading.
+    """
+
+    def __init__(
+        self,
+        speak_line: Callable[[str, threading.Event], bool],
+        interrupt_speech: Callable[[], None] | None = None,
+    ):
+        self._speak_line = speak_line
+        self._interrupt_speech = interrupt_speech
+        self._condition = threading.Condition()
+        self._lines: list[str] = []
+        self._text = ""
+        self._cursor = 0
+        self._position = -1
+        self._active_index: int | None = None
+        self._active_cancel: threading.Event | None = None
+        self._interruptions_pending = 0
+        self._generation = 0
+        self._capture_stop = threading.Event()
+        self._capture_finished = False
+        self._reading_enabled = True
+        self._live = True
+        self._started = False
+        self._closed = False
+        self._last_error: str | None = None
+        self._worker: threading.Thread | None = None
+
+    def start(self, live: bool = True, reading_enabled: bool = True) -> None:
+        """Start the playback worker.
+
+        When ``live`` is false, appended text is held until capture finishes.
+        Set ``reading_enabled`` false for capture-only sessions.
+        """
+        with self._condition:
+            if self._started:
+                return
+            self._started = True
+            self._live = live
+            self._reading_enabled = reading_enabled
+            self._worker = threading.Thread(
+                target=self._run, name="textrun-reader", daemon=True
+            )
+            self._worker.start()
+            self._condition.notify_all()
+
+    @property
+    def capture_stop_requested(self) -> bool:
+        return self._capture_stop.is_set()
+
+    @property
+    def capture_stop_event(self) -> threading.Event:
+        """Event passed to cancellable capture backends."""
+        return self._capture_stop
+
+    def wait_for_capture_stop(self, timeout: float) -> bool:
+        """Wait for capture cancellation during a settle delay."""
+        return self._capture_stop.wait(timeout)
+
+    def stop_capture(self) -> bool:
+        """Stop acquiring new frames, without cancelling readback."""
+        with self._condition:
+            if self._capture_finished or self._capture_stop.is_set():
+                return False
+            self._capture_stop.set()
+            self._condition.notify_all()
+            return True
+
+    def stop_reading(self) -> bool:
+        """Cancel current audio and clear queued readback; capture continues."""
+        with self._condition:
+            if not self._reading_enabled:
+                return False
+            self._reading_enabled = False
+            self._cursor = len(self._lines)
+            self._generation += 1
+            interrupt = self._cancel_active_locked()
+            self._condition.notify_all()
+        self._interrupt(interrupt)
+        return True
+
+    def stop_all(self) -> bool:
+        """Stop both capture and readback."""
+        capture_stopped = self.stop_capture()
+        reading_stopped = self.stop_reading()
+        return capture_stopped or reading_stopped
+
+    def append_text(self, text: str) -> None:
+        """Append newly confirmed transcript text."""
+        if not text:
+            return
+        with self._condition:
+            self._lines.extend(text.splitlines())
+            self._text = "\n".join(self._lines)
+            self._condition.notify_all()
+
+    def finish_capture(self, final_text: str | None = None) -> None:
+        """Mark capture complete and provide its final stitched transcript."""
+        with self._condition:
+            if final_text is not None and (final_text or not self._lines):
+                self._text = final_text
+                self._lines = final_text.splitlines()
+                self._cursor = min(self._cursor, len(self._lines))
+                if self._position >= len(self._lines):
+                    self._position = len(self._lines) - 1
+                if self._active_index is not None:
+                    self._active_index = min(
+                        self._active_index, len(self._lines) - 1
+                    )
+            self._capture_finished = True
+            self._capture_stop.set()
+            if not self._reading_enabled:
+                self._cursor = len(self._lines)
+            self._condition.notify_all()
+
+    def jump_to_line(self, line_number: int) -> int | None:
+        """Select and read a one-based transcript line, clamped to the text."""
+        if line_number < 1:
+            line_number = 1
+        with self._condition:
+            if not self._lines:
+                return None
+            target = line_number - 1
+            target = min(target, len(self._lines) - 1)
+            self._reading_enabled = True
+            line, interrupt = self._move_to_index(target)
+        self._interrupt(interrupt)
+        return line
+
+    def skip_line(self) -> int | None:
+        """Stop the current line and continue at the next pending line."""
+        with self._condition:
+            if not self._lines:
+                return None
+            if self._active_index is not None:
+                target = self._active_index + 1
+            else:
+                target = self._cursor + 1
+            self._reading_enabled = True
+            if target >= len(self._lines):
+                interrupt = self._move_to_end()
+                line = None
+            else:
+                line, interrupt = self._move_to_index(target)
+        self._interrupt(interrupt)
+        return line
+
+    def next_line(self) -> int | None:
+        """Read the next line, or do nothing at the end of a finished text."""
+        with self._condition:
+            if not self._lines:
+                return None
+            target = (
+                self._active_index + 1
+                if self._active_index is not None
+                else self._cursor
+            )
+            if target >= len(self._lines):
+                if not self._capture_finished:
+                    self._reading_enabled = True
+                    interrupt = self._move_to_end()
+                else:
+                    interrupt = False
+                line = None
+            else:
+                self._reading_enabled = True
+                line, interrupt = self._move_to_index(target)
+        self._interrupt(interrupt)
+        return line
+
+    def previous_line(self) -> int | None:
+        """Interrupt the current line and replay the preceding line."""
+        with self._condition:
+            if not self._lines:
+                return None
+            anchor = (
+                self._active_index
+                if self._active_index is not None
+                else self._position
+            )
+            target = max(0, anchor - 1) if anchor >= 0 else 0
+            self._reading_enabled = True
+            line, interrupt = self._move_to_index(target)
+        self._interrupt(interrupt)
+        return line
+
+    def next_five_line(self) -> int | None:
+        """Jump to the next 5-line boundary (5, 10, 15, ...)."""
+        with self._condition:
+            if not self._lines:
+                return None
+            current = self._current_line_number()
+            if current is None:
+                current = max(1, self._cursor + 1)
+            target_line = ((current // 5) + 1) * 5
+            target = target_line - 1
+            target = min(target, len(self._lines) - 1)
+            self._reading_enabled = True
+            line, interrupt = self._move_to_index(target)
+        self._interrupt(interrupt)
+        return line
+
+    def previous_five_line(self) -> int | None:
+        """Jump to the previous 5-line boundary, clamped at line one."""
+        with self._condition:
+            if not self._lines:
+                return None
+            current = self._current_line_number()
+            if current is None:
+                current = max(1, self._cursor + 1)
+            target_line = max(1, ((current - 1) // 5) * 5)
+            target = target_line - 1
+            target = min(target, len(self._lines) - 1)
+            self._reading_enabled = True
+            line, interrupt = self._move_to_index(target)
+        self._interrupt(interrupt)
+        return line
+
+    def snapshot(self) -> ReaderSnapshot:
+        """Return a consistent read-only view for the UI."""
+        with self._condition:
+            current_line = self._current_line_number()
+            speaking = self._active_index is not None
+            if self._closed:
+                status = "Closed"
+            elif self._capture_stop.is_set() and not self._capture_finished:
+                status = "Stopping capture"
+            elif not self._capture_finished and speaking:
+                status = f"Capturing · reading line {current_line}"
+            elif not self._capture_finished:
+                status = "Capturing"
+            elif speaking:
+                status = f"Reading line {current_line}"
+            elif not self._reading_enabled:
+                status = "Reading stopped"
+            elif self._cursor >= len(self._lines):
+                status = "Finished"
+            else:
+                status = "Waiting to read"
+            return ReaderSnapshot(
+                text=self._text,
+                current_line=current_line,
+                total_lines=len(self._lines),
+                capture_finished=self._capture_finished,
+                capture_stop_requested=self._capture_stop.is_set(),
+                reading_enabled=self._reading_enabled,
+                speaking=speaking,
+                status=status,
+                last_error=self._last_error,
+            )
+
+    def wait_until_finished(self, timeout: float | None = None) -> bool:
+        """Wait for capture completion and all enabled readback to finish."""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        with self._condition:
+            while True:
+                finished = (
+                    self._capture_finished
+                    and self._active_index is None
+                    and (
+                        not self._reading_enabled
+                        or self._cursor >= len(self._lines)
+                    )
+                )
+                if finished:
+                    return True
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    return False
+                self._condition.wait(remaining)
+
+    def close(self, timeout: float = 2.0) -> None:
+        """Stop this session and release its worker."""
+        self.stop_all()
+        with self._condition:
+            self._closed = True
+            self._condition.notify_all()
+            worker = self._worker
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=timeout)
+
+    def _current_line_number(self) -> int | None:
+        index = self._active_index if self._active_index is not None else self._position
+        return index + 1 if index >= 0 else None
+
+    def _move_to_index(self, target: int) -> tuple[int | None, bool]:
+        target = max(0, target)
+        if not self._lines:
+            return None, False
+        target = min(target, len(self._lines) - 1)
+        self._generation += 1
+        self._cursor = target
+        self._position = target
+        interrupt = self._cancel_active_locked()
+        self._condition.notify_all()
+        return target + 1, interrupt
+
+    def _move_to_end(self) -> bool:
+        self._generation += 1
+        self._cursor = len(self._lines)
+        interrupt = self._cancel_active_locked()
+        self._condition.notify_all()
+        return interrupt
+
+    def _cancel_active_locked(self) -> bool:
+        """Set cancellation while locked and gate dispatch during interruption."""
+        if self._active_cancel is None:
+            return False
+        self._active_cancel.set()
+        if self._interrupt_speech is None:
+            return False
+        self._interruptions_pending += 1
+        return True
+
+    def _interrupt(self, pending: bool = False) -> None:
+        """Interrupt outside the condition lock, then unblock the worker."""
+        if not pending or self._interrupt_speech is None:
+            return
+        try:
+            self._interrupt_speech()
+        except Exception:
+            logger.exception("Could not interrupt the active speech backend")
+        finally:
+            with self._condition:
+                self._interruptions_pending -= 1
+                self._condition.notify_all()
+
+    def _run(self) -> None:
+        while True:
+            with self._condition:
+                while not self._closed:
+                    if (
+                        self._reading_enabled
+                        and self._cursor < len(self._lines)
+                        and (self._live or self._capture_finished)
+                        and self._interruptions_pending == 0
+                    ):
+                        index = self._cursor
+                        line = self._lines[index]
+                        cancel = threading.Event()
+                        generation = self._generation
+                        self._active_index = index
+                        self._active_cancel = cancel
+                        self._position = index
+                        break
+                    self._condition.wait()
+                else:
+                    return
+
+            if line.strip():
+                try:
+                    success = self._speak_line(line, cancel)
+                    if not success and not cancel.is_set():
+                        with self._condition:
+                            self._last_error = f"Could not read line {index + 1}"
+                except Exception as exc:
+                    logger.exception("Could not read line %d", index + 1)
+                    with self._condition:
+                        self._last_error = str(exc)
+
+            with self._condition:
+                if self._active_cancel is cancel:
+                    self._active_cancel = None
+                    self._active_index = None
+                if generation == self._generation and self._cursor == index:
+                    self._cursor = index + 1
+                    self._position = index
+                self._condition.notify_all()

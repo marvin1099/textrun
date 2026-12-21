@@ -1,0 +1,177 @@
+"""Pipeline behavior tests using fake screenshot, OCR, and speech backends."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from textrun.config import Config
+from textrun.pipeline import Pipeline
+from textrun.runner import BackendResult
+
+
+def _config(tmp_path: Path, **settings) -> Config:
+    global_cfg = {
+        "output_dir": str(tmp_path),
+        "max_scroll_attempts": 1,
+        "scroll_delay": 0,
+        "tts_enabled": False,
+        "screenshot": {"chain": ["fake"], "backends": {}},
+        "ocr": {"chain": ["fake"], "backends": {}},
+        "scroll": {"chain": ["fake"], "backends": {}},
+        "tts": {"chain": ["fake"], "backends": {}, "live": False},
+        "audio": {"chain": ["fake"], "backends": {}},
+    }
+    global_cfg.update(settings)
+    return Config({"global": global_cfg})
+
+
+def _install_capture_backends(monkeypatch, text: str, scroll_calls: list[bool]) -> None:
+    from textrun.backends import ocr, screenshot, scroll
+
+    def capture(_config, context, skip=None):
+        Path(context["output_path"]).write_bytes(b"fake screenshot")
+        return BackendResult(success=True, output=context["output_path"])
+
+    monkeypatch.setattr(screenshot, "capture", capture)
+    monkeypatch.setattr(
+        ocr,
+        "extract_text",
+        lambda _config, _context, skip=None: BackendResult(
+            success=True, output=text
+        ),
+    )
+    monkeypatch.setattr(
+        scroll,
+        "scroll",
+        lambda _config, _context, skip=None: (
+            scroll_calls.append(True) or BackendResult(success=True)
+        ),
+    )
+
+
+def test_last_capture_attempt_does_not_scroll(monkeypatch, tmp_path) -> None:
+    scroll_calls: list[bool] = []
+    _install_capture_backends(monkeypatch, "one line", scroll_calls)
+
+    text = Pipeline(_config(tmp_path)).run()
+
+    assert text == "one line"
+    assert scroll_calls == []
+
+
+def test_stop_capture_finishes_readback_without_scrolling(
+    monkeypatch, tmp_path
+) -> None:
+    scroll_calls: list[bool] = []
+    spoken: list[str] = []
+    from textrun.backends import ocr, tts
+
+    pipeline = Pipeline(
+        _config(
+            tmp_path,
+            max_scroll_attempts=10,
+            tts_enabled=True,
+        )
+    )
+    _install_capture_backends(monkeypatch, "one\ntwo", scroll_calls)
+
+    def stop_after_first_ocr(_config, _context, skip=None):
+        pipeline.stop_capture()
+        return BackendResult(success=True, output="one\ntwo")
+
+    monkeypatch.setattr(ocr, "extract_text", stop_after_first_ocr)
+    monkeypatch.setattr(
+        tts,
+        "synthesize",
+        lambda _config, context, skip=None: (
+            spoken.append(context["text"])
+            or BackendResult(success=True, direct_audio=True)
+        ),
+    )
+
+    assert pipeline.run() == "one\ntwo"
+
+    assert scroll_calls == []
+    assert spoken == ["one", "two"]
+
+
+def test_stop_all_keeps_captured_text_but_cancels_readback(
+    monkeypatch, tmp_path
+) -> None:
+    scroll_calls: list[bool] = []
+    spoken: list[str] = []
+    from textrun.backends import ocr, tts
+
+    pipeline = Pipeline(
+        _config(
+            tmp_path,
+            max_scroll_attempts=10,
+            tts_enabled=True,
+        )
+    )
+    _install_capture_backends(monkeypatch, "one\ntwo", scroll_calls)
+
+    def stop_after_first_ocr(_config, _context, skip=None):
+        pipeline.stop_all()
+        return BackendResult(success=True, output="one\ntwo")
+
+    monkeypatch.setattr(ocr, "extract_text", stop_after_first_ocr)
+    monkeypatch.setattr(
+        tts,
+        "synthesize",
+        lambda _config, context, skip=None: (
+            spoken.append(context["text"])
+            or BackendResult(success=True, direct_audio=True)
+        ),
+    )
+
+    assert pipeline.run() == "one\ntwo"
+
+    assert scroll_calls == []
+    assert spoken == []
+
+
+def test_stop_reading_leaves_capture_loop_running(monkeypatch, tmp_path) -> None:
+    scroll_calls: list[bool] = []
+    ocr_calls: list[bool] = []
+    import textrun.pipeline as pipeline_module
+    from textrun.backends import ocr
+
+    pipeline = Pipeline(
+        _config(
+            tmp_path,
+            max_scroll_attempts=2,
+            tts_enabled=True,
+        )
+    )
+    _install_capture_backends(monkeypatch, "line", scroll_calls)
+    monkeypatch.setattr(pipeline_module, "images_differ", lambda *_args: True)
+
+    def stop_reading_on_first_frame(_config, _context, skip=None):
+        ocr_calls.append(True)
+        if len(ocr_calls) == 1:
+            pipeline.stop_reading()
+        return BackendResult(success=True, output=f"line {len(ocr_calls)}")
+
+    monkeypatch.setattr(ocr, "extract_text", stop_reading_on_first_frame)
+
+    assert pipeline.run() == "line 1\nline 2"
+
+    assert len(ocr_calls) == 2
+    assert scroll_calls == [True]
+
+
+def test_run_outputs_use_private_per_run_directories(monkeypatch, tmp_path) -> None:
+    scroll_calls: list[bool] = []
+    _install_capture_backends(monkeypatch, "one line", scroll_calls)
+    first = Pipeline(_config(tmp_path))
+    second = Pipeline(_config(tmp_path))
+
+    first.run()
+    second.run()
+
+    assert first._run_dir is not None
+    assert second._run_dir is not None
+    assert first._run_dir != second._run_dir
+    assert first._run_dir.stat().st_mode & 0o777 == 0o700
+    assert (first._run_dir / "stitched.txt").read_text() == "one line"

@@ -6,7 +6,84 @@ from pathlib import Path
 
 import pytest
 
-from textrun.adapters import crop_to_region, playsound3_play, pyscreenshot_capture
+from textrun.adapters import (
+    crop_to_region,
+    playsound3_play,
+    pyautogui_scroll,
+    pyscreenshot_capture,
+    rapidocr_extract,
+)
+
+
+def test_pyautogui_scroll_moves_down(monkeypatch):
+    import sys
+    import types
+
+    calls: list[int] = []
+    monkeypatch.setitem(
+        sys.modules,
+        "pyautogui",
+        types.SimpleNamespace(scroll=calls.append),
+    )
+
+    assert pyautogui_scroll({"scroll_amount": 4}) == "scrolled 4"
+    assert calls == [-4]
+
+
+def test_rapidocr_adapter_returns_plain_text(monkeypatch):
+    import sys
+    import types
+
+    class FakeOCR:
+        def __call__(self, _image_path):
+            return (
+                [
+                    [[[0, 0], [1, 0], [1, 1], [0, 1]], "first", 0.99],
+                    [[[0, 2], [1, 2], [1, 3], [0, 3]], "second", 0.98],
+                ],
+                [0.01, 0.02],
+            )
+
+    monkeypatch.setitem(
+        sys.modules,
+        "rapidocr_onnxruntime",
+        types.SimpleNamespace(RapidOCR=FakeOCR),
+    )
+    import textrun.adapters as adapters
+
+    monkeypatch.setattr(adapters, "_rapidocr_engine", None)
+    assert rapidocr_extract({"image_path": "shot.png"}) == "first\nsecond"
+
+
+def test_playsound3_play_stops_sound_when_cancelled(monkeypatch, tmp_path):
+    import sys
+    import threading
+    import types
+
+    calls: list[str] = []
+
+    class FakeSound:
+        def is_alive(self):
+            return "stop" not in calls
+
+        def stop(self):
+            calls.append("stop")
+
+        def wait(self):
+            calls.append("wait")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "playsound3",
+        types.SimpleNamespace(playsound=lambda _path, block: FakeSound()),
+    )
+    cancel = threading.Event()
+    cancel.set()
+
+    assert playsound3_play(
+        {"audio_path": str(tmp_path / "voice.wav"), "cancel_event": cancel}
+    ).endswith("voice.wav")
+    assert calls == ["stop", "wait"]
 
 
 class TestPyscreenshotCapture:

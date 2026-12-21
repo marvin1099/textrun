@@ -42,7 +42,7 @@ def synthesize(
     }
     result = run_chain(chain, backends, ctx, skip)
 
-    if result.success and not result.output:
+    if result.success and not result.output and not result.direct_audio:
         result.output = output_path
 
     return result

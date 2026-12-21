@@ -32,8 +32,14 @@ tts_volume = 100
 # Wayland uses the global-shortcuts portal; X11/Win/Mac use pynput.
 # The compositor may show a dialog to confirm or change the binding.
 capture_shortcut = "CTRL+ALT+X"
-# Global shortcut to stop a running capture early (text read so far is kept)
+# Stop capture, then finish reading the text gathered so far.
 capture_shortcut_stop = "CTRL+ALT+Z"
+# Stop current and queued readback without stopping capture.
+capture_shortcut_stop_reading = "CTRL+ALT+V"
+# Skip the current line and continue at the next line.
+capture_shortcut_skip_line = "CTRL+ALT+C"
+# Stop capture and readback immediately.
+capture_shortcut_stop_all = "CTRL+ALT+SHIFT+X"
 #
 # ── Capture area (written by the GUI region picker) ─────────
 # These keys live in a profile (e.g. [profiles.wayland]) and are normally
@@ -113,10 +119,9 @@ function = "image_to_string"
 args = { image = "{image_path}", lang = "{language}" }
 
 [global.ocr.backends.rapidocr]
-type = "library"
-library = "rapidocr_onnxruntime"
-function = "predict"
-args = { image = "{image_path}" }
+type = "adapter"
+adapter = "textrun.adapters"
+function = "rapidocr_extract"
 
 # ── TTS ──────────────────────────────────────────────────────
 # speechd: Linux system standard (wraps 18+ engines)
@@ -126,11 +131,10 @@ args = { image = "{image_path}" }
 [global.tts]
 # piper-stream plays audio live while synthesis is still running
 chain = ["speechd", "pyttsx3", "piper-stream", "piper", "espeak-ng"]
-# Live reading: speak text while still capturing/scrolling.
-# Streaming backends (type="stream" or streaming=true) get one persistent
-# process fed incrementally. Non-streaming backends fall back to chunked
-# playback (pauses between chunks) if live_queue_chunks is true, otherwise
-# wait until capture finishes.
+# Live reading speaks confirmed OCR lines while capture is running.
+# Lines are separate cancellable utterances for skip/back navigation.
+# Streaming backends can stream each line directly to the player.
+# Set live_queue_chunks=false to wait until capture finishes.
 live = false
 live_queue_chunks = true
 
@@ -138,16 +142,19 @@ live_queue_chunks = true
 type = "adapter"
 adapter = "textrun.adapters"
 function = "speechd_say"
+direct_audio = true
 
 [global.tts.backends.pyttsx3]
 type = "adapter"
 adapter = "textrun.adapters"
 function = "pyttsx3_say"
+direct_audio = true
 
 [global.tts.backends.piper-stream]
 type = "stream"
 program = "piper-tts"
 args = ["--model", "{piper_model}", "--output-raw"]
+stdin = "{text}"
 player = "paplay"
 player_args = [
     "--raw",

@@ -100,6 +100,24 @@ class TestCommandBackend:
         assert result.success
         assert "hello world" in result.output
 
+    def test_cancel_event_terminates_running_command(self):
+        import sys
+        import threading
+        import time
+
+        cancel = threading.Event()
+        threading.Timer(0.1, cancel.set).start()
+        cfg = {
+            "type": "command",
+            "program": sys.executable,
+            "args": ["-c", "import time; time.sleep(10)"],
+        }
+        started = time.monotonic()
+        result = CommandBackend("sleep", cfg).execute({"cancel_event": cancel})
+
+        assert result.cancelled
+        assert time.monotonic() - started < 3
+
 
 class TestLibraryBackend:
     def test_success(self):
@@ -213,6 +231,68 @@ class TestStreamBackend:
         result = StreamBackend("stream-test", cfg).execute({})
         assert not result.success
         assert "timed out" in result.error
+
+    def test_cancel_event_terminates_stream(self):
+        import sys
+        import threading
+        import time
+
+        cancel = threading.Event()
+        threading.Timer(0.1, cancel.set).start()
+        cfg = {
+            "type": "stream",
+            "program": sys.executable,
+            "args": ["-c", "import time; time.sleep(10)"],
+            "player": "cat",
+        }
+        started = time.monotonic()
+        result = StreamBackend("stream-cancel", cfg).execute(
+            {"cancel_event": cancel}
+        )
+
+        assert result.cancelled
+        assert time.monotonic() - started < 3
+
+    def test_stream_cancellation_does_not_block_writing_stdin(self):
+        import sys
+        import threading
+        import time
+
+        cancel = threading.Event()
+        threading.Timer(0.1, cancel.set).start()
+        cfg = {
+            "type": "stream",
+            "program": sys.executable,
+            "args": ["-c", "import time; time.sleep(10)"],
+            "stdin": "{text}",
+            "player": "cat",
+        }
+        started = time.monotonic()
+        result = StreamBackend("stream-input-cancel", cfg).execute(
+            {"text": "x" * 10_000_000, "cancel_event": cancel}
+        )
+
+        assert result.cancelled
+        assert time.monotonic() - started < 3
+
+    def test_stream_writes_configured_text_to_producer(self):
+        import sys
+
+        cfg = {
+            "type": "stream",
+            "program": sys.executable,
+            "args": [
+                "-c",
+                "import sys; data = sys.stdin.buffer.read(); "
+                "sys.stdout.buffer.write(data); "
+                "sys.exit(0 if data == b'hello' else 17)",
+            ],
+            "stdin": "{text}",
+            "player": "cat",
+        }
+        result = StreamBackend("stream-input", cfg).execute({"text": "hello"})
+
+        assert result.success
 
 
 class TestCreateBackend:
