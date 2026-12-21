@@ -145,26 +145,46 @@ def resolve_inheritance(
     profiles: dict[str, dict[str, Any]], global_cfg: dict[str, Any]
 ) -> dict[str, dict[str, Any]]:
     """Resolve profile inheritance. Each profile inherits from 'global' by default,
-    or from the 'inherits' field if specified."""
-    resolved: dict[str, dict[str, Any]] = {}
+    or from the 'inherits' field if specified.
 
-    for name, profile in profiles.items():
+    Parent order in the TOML file is irrelevant. Missing parents and cycles
+    are reported and fall back to global defaults.
+    """
+    resolved: dict[str, dict[str, Any]] = {}
+    resolving: set[str] = set()
+
+    def resolve(name: str) -> dict[str, Any]:
+        if name in resolved:
+            return resolved[name]
+        if name in resolving:
+            logger.warning(
+                "Profile inheritance cycle detected at '%s', falling back to global",
+                name,
+            )
+            return _to_plain(global_cfg)
+        profile = profiles.get(name, {})
+        resolving.add(name)
         parent_name = profile.get("inherits", "global")
         if parent_name == "global":
             parent = global_cfg
-        elif parent_name in resolved:
-            parent = resolved[parent_name]
+        elif parent_name in profiles:
+            parent = resolve(parent_name)
         else:
             parent = global_cfg
             logger.warning(
-                "Profile '%s' inherits from '%s' which is not yet resolved, "
+                "Profile '%s' inherits from missing profile '%s', "
                 "falling back to global",
                 name,
                 parent_name,
             )
-        resolved[name] = merge_dicts(parent, profile)
-        resolved[name].pop("inherits", None)
+        merged = merge_dicts(parent, profile)
+        merged.pop("inherits", None)
+        resolving.remove(name)
+        resolved[name] = merged
+        return merged
 
+    for name in profiles:
+        resolve(name)
     return resolved
 
 
@@ -257,7 +277,9 @@ def load_config(user_config: Path | None = None, profile: str = "global") -> Con
     If the user config file does not exist at $XDG_CONFIG_HOME/textrun/config.toml,
     it is created from the bundled defaults. The config is then loaded from that file.
     """
-    if user_config and user_config.is_file():
+    if user_config is not None:
+        if not user_config.is_file():
+            raise FileNotFoundError(f"Config file not found: {user_config}")
         config_path = user_config
     else:
         config_path = get_config_file()

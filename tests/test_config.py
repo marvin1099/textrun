@@ -73,6 +73,31 @@ class TestResolveInheritance:
         resolved = resolve_inheritance(profiles, global_cfg)
         assert resolved["p2"] == {"a": 10, "b": 20, "c": 3}
 
+    def test_parent_can_be_declared_after_child(self):
+        global_cfg = {"language": "eng", "scroll_amount": 3}
+        profiles = {
+            "child": {"inherits": "parent", "scroll_delay": 0.5},
+            "parent": {"scroll_amount": 8},
+        }
+
+        resolved = resolve_inheritance(profiles, global_cfg)
+
+        assert resolved["child"]["scroll_amount"] == 8
+        assert resolved["child"]["scroll_delay"] == 0.5
+        assert resolved["child"]["language"] == "eng"
+
+    def test_cycle_falls_back_to_global_without_recursing_forever(self):
+        resolved = resolve_inheritance(
+            {
+                "first": {"inherits": "second", "scroll_amount": 4},
+                "second": {"inherits": "first", "scroll_delay": 0.5},
+            },
+            {"language": "eng"},
+        )
+
+        assert resolved["first"]["language"] == "eng"
+        assert resolved["second"]["language"] == "eng"
+
 
 class TestConfig:
     def test_get_default(self):
@@ -159,6 +184,13 @@ class TestConfig:
         p = write_toml(tmp_path, "config.toml", data)
         cfg = load_config(p, profile="test")
         assert cfg.get("scroll_amount") == 10
+
+    def test_missing_explicit_config_path_raises(self, tmp_path):
+        missing = tmp_path / "does-not-exist.toml"
+        import pytest
+
+        with pytest.raises(FileNotFoundError, match="does-not-exist.toml"):
+            load_config(missing)
 
     def test_load_inherits_bundled(self, tmp_path):
         bundled = {

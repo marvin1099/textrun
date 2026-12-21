@@ -31,11 +31,14 @@ def parse_region(value: str) -> tuple[int, int, int, int]:
     if len(parts) != 4:
         raise argparse.ArgumentTypeError(f"Region must be x,y,w,h (got {value!r})")
     try:
-        return int(parts[0]), int(parts[1]), int(parts[2]), int(parts[3])
+        x, y, width, height = (int(part) for part in parts)
     except ValueError:
         raise argparse.ArgumentTypeError(
             f"Region values must be integers (got {value!r})"
         )
+    if width <= 0 or height <= 0:
+        raise argparse.ArgumentTypeError("Region width and height must be positive")
+    return x, y, width, height
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -94,9 +97,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="X,Y,W,H",
         help=(
-            "Screen region to capture in real screen pixels "
+            "Screen region to capture in logical desktop coordinates "
             "(e.g. 100,200,800,600). Note: the GUI saves logical coords plus "
-            "screen sizes and scales automatically; CLI coords are used as-is."
+            "monitor geometry for mixed-DPI cropping."
         ),
     )
     parser.add_argument(

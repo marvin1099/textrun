@@ -19,6 +19,11 @@ class TestParseRegion:
         with pytest.raises(Exception):
             parse_region("a,b,c,d")
 
+    @pytest.mark.parametrize("value", ["0,0,0,1", "0,0,1,0", "0,0,-1,1"])
+    def test_non_positive_dimensions_rejected(self, value):
+        with pytest.raises(Exception, match="positive"):
+            parse_region(value)
+
 
 class TestBuildParser:
     def test_defaults(self):
