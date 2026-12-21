@@ -111,6 +111,8 @@ class MainWindow(QMainWindow):
         self._shortcut_bridge = None
         self._capture_running = False
         self._pipeline = None
+        self._capture_thread: threading.Thread | None = None
+        self._reader_window = None
 
         self.setWindowTitle("textrun - Text Reader Config")
         self.setMinimumSize(600, 700)
@@ -132,6 +134,7 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(self._build_profile_row())
         main_layout.addWidget(self._build_region_row())
         main_layout.addWidget(self._build_settings_row())
+        main_layout.addWidget(self._build_reader_controls())
         main_layout.addWidget(self._build_backend_area())
         main_layout.addLayout(self._build_bottom_buttons())
 
@@ -146,8 +149,25 @@ class MainWindow(QMainWindow):
         # Global shortcuts to start/stop capturing (portal / pynput)
         trigger = self.config.get("capture_shortcut", "")
         stop_trigger = self.config.get("capture_shortcut_stop", "")
-        if trigger or stop_trigger:
-            self._setup_global_shortcut(trigger, stop_trigger)
+        stop_reading_trigger = self.config.get("capture_shortcut_stop_reading", "")
+        skip_line_trigger = self.config.get("capture_shortcut_skip_line", "")
+        stop_all_trigger = self.config.get("capture_shortcut_stop_all", "")
+        if any(
+            (
+                trigger,
+                stop_trigger,
+                stop_reading_trigger,
+                skip_line_trigger,
+                stop_all_trigger,
+            )
+        ):
+            self._setup_global_shortcut(
+                trigger,
+                stop_trigger,
+                stop_reading_trigger,
+                skip_line_trigger,
+                stop_all_trigger,
+            )
 
     def _build_profile_row(self) -> QGroupBox:
         group = QGroupBox("Profile")
@@ -213,6 +233,29 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.max_spin)
         return group
 
+    def _build_reader_controls(self) -> QGroupBox:
+        group = QGroupBox("Reader Controls")
+        layout = QHBoxLayout(group)
+        controls = [
+            ("◀ 5", "previous_five_line", "Previous 5-line boundary"),
+            ("◀ Line", "previous_line", "Read the previous line"),
+            ("Skip Line", "skip_line", "Stop the current line and continue"),
+            ("Line ▶", "next_line", "Read the next line"),
+            ("5 ▶", "next_five_line", "Next 5-line boundary"),
+        ]
+        for label, action, tooltip in controls:
+            button = QPushButton(label)
+            button.setToolTip(tooltip)
+            button.clicked.connect(
+                lambda _checked=False, name=action: self._reader_action(name)
+            )
+            layout.addWidget(button)
+
+        btn_view = QPushButton("Show Reader View")
+        btn_view.clicked.connect(self._show_reader_window)
+        layout.addWidget(btn_view)
+        return group
+
     def _build_backend_area(self) -> QScrollArea:
         container = QWidget()
         layout = QVBoxLayout(container)
@@ -241,6 +284,14 @@ class MainWindow(QMainWindow):
         btn_stop = QPushButton("Stop Capture")
         btn_stop.clicked.connect(self._stop_capture)
         layout.addWidget(btn_stop)
+
+        btn_stop_reading = QPushButton("Stop Reading")
+        btn_stop_reading.clicked.connect(self._stop_reading)
+        layout.addWidget(btn_stop_reading)
+
+        btn_stop_all = QPushButton("Stop All")
+        btn_stop_all.clicked.connect(self._stop_all)
+        layout.addWidget(btn_stop_all)
 
         btn_copy = QPushButton("Copy Start Command")
         btn_copy.clicked.connect(self._copy_command)
@@ -388,26 +439,29 @@ class MainWindow(QMainWindow):
             )
         return monitors or None
 
-    def _setup_global_shortcut(self, trigger: str, stop_trigger: str = "") -> None:
+    def _setup_global_shortcut(
+        self,
+        trigger: str,
+        stop_trigger: str = "",
+        stop_reading_trigger: str = "",
+        skip_line_trigger: str = "",
+        stop_all_trigger: str = "",
+    ) -> None:
         from textrun.gui.shortcuts import GlobalShortcutBridge
 
         shortcuts = []
-        if trigger:
-            shortcuts.append(
-                {
-                    "id": "start-capture",
-                    "description": "Start textrun text capture",
-                    "trigger": trigger,
-                }
-            )
-        if stop_trigger:
-            shortcuts.append(
-                {
-                    "id": "stop-capture",
-                    "description": "Stop textrun text capture",
-                    "trigger": stop_trigger,
-                }
-            )
+        entries = [
+            ("start-capture", "Start textrun text capture", trigger),
+            ("stop-capture", "Stop capture and finish readback", stop_trigger),
+            ("stop-reading", "Stop current and queued readback", stop_reading_trigger),
+            ("skip-line", "Skip the current readback line", skip_line_trigger),
+            ("stop-all", "Stop capture and readback", stop_all_trigger),
+        ]
+        shortcuts.extend(
+            {"id": sid, "description": description, "trigger": shortcut}
+            for sid, description, shortcut in entries
+            if shortcut
+        )
         bridge = GlobalShortcutBridge("org.textrun.Textrun", shortcuts, parent=self)
         bridge.activated.connect(self._on_shortcut_activated)
         bridge.registered.connect(self._on_shortcuts_registered)
@@ -431,6 +485,12 @@ class MainWindow(QMainWindow):
             self._start_capture()
         elif shortcut_id == "stop-capture":
             self._stop_capture()
+        elif shortcut_id == "stop-reading":
+            self._stop_reading()
+        elif shortcut_id == "skip-line":
+            self._reader_action("skip_line")
+        elif shortcut_id == "stop-all":
+            self._stop_all()
 
     def _start_capture(self) -> None:
         if self._capture_running:
@@ -440,14 +500,20 @@ class MainWindow(QMainWindow):
 
         profile = self.profile_combo.currentText()
         try:
-            config = load_config(profile=profile)
+            self._sync_current_profile_data()
+            config = Config(self.config._data, profile=profile)
+            self.config = config
         except Exception as exc:
             QMessageBox.warning(self, "Error", f"Failed to load config: {exc}")
             return
         self._capture_running = True
         self.statusBar().showMessage(f"Capturing (profile: {profile})...", 0)
 
+        if self._pipeline is not None:
+            self._pipeline.reader.close()
         self._pipeline = Pipeline(config)
+        if self._reader_window is not None:
+            self._reader_window.set_session(self._pipeline.reader)
 
         def work():
             ok = False
@@ -458,22 +524,70 @@ class MainWindow(QMainWindow):
                 logger.exception("Capture failed")
             self.capture_finished.emit(ok)
 
-        threading.Thread(target=work, daemon=True).start()
+        self._capture_thread = threading.Thread(target=work, daemon=True)
+        self._capture_thread.start()
 
     def _stop_capture(self) -> None:
         if not self._capture_running or self._pipeline is None:
             return
-        self._pipeline.stop()
-        self.statusBar().showMessage("Stopping capture...", 3000)
+        self._pipeline.stop_capture()
+        self.statusBar().showMessage(
+            "Stopping capture; readback will finish...", 3000
+        )
+
+    def _stop_reading(self) -> None:
+        if self._pipeline is None:
+            return
+        if self._pipeline.stop_reading():
+            self.statusBar().showMessage(
+                "Readback stopped; capture continues", 3000
+            )
+
+    def _stop_all(self) -> None:
+        if self._pipeline is None:
+            return
+        if self._pipeline.stop_all():
+            self.statusBar().showMessage("Stopping capture and readback...", 3000)
+
+    def _reader_action(self, action: str) -> None:
+        if self._pipeline is None:
+            self.statusBar().showMessage("Start a capture first", 3000)
+            return
+        target = getattr(self._pipeline.reader, action)()
+        if target is None:
+            self.statusBar().showMessage("No further line in that direction", 2500)
+        else:
+            self.statusBar().showMessage(f"Reading line {target}", 2500)
+
+    def _show_reader_window(self) -> None:
+        from textrun.gui.reader_window import ReaderWindow
+
+        session = self._pipeline.reader if self._pipeline is not None else None
+        if self._reader_window is None:
+            self._reader_window = ReaderWindow(session, self)
+        else:
+            self._reader_window.set_session(session)
+        self._reader_window.show()
+        self._reader_window.raise_()
+        self._reader_window.activateWindow()
 
     def _on_capture_finished(self, ok: bool) -> None:
         self._capture_running = False
         if ok:
             self.statusBar().showMessage("Capture finished", 5000)
+        elif self._pipeline is not None and self._pipeline.last_error:
+            self.statusBar().showMessage(
+                f"Capture failed: {self._pipeline.last_error}", 8000
+            )
         else:
             self.statusBar().showMessage("Capture finished (no text found)", 5000)
 
     def closeEvent(self, event) -> None:
+        if self._pipeline is not None:
+            self._pipeline.stop_all()
+            self._pipeline.reader.close()
+        if self._capture_thread is not None and self._capture_thread.is_alive():
+            self._capture_thread.join(timeout=2)
         if self._shortcut_bridge is not None:
             self._shortcut_bridge.stop()
         super().closeEvent(event)
@@ -487,28 +601,37 @@ class MainWindow(QMainWindow):
 
     def _save_config(self) -> None:
         try:
-            # Update current profile settings from GUI widgets
-            profile = self.profile_combo.currentText()
-            profile_data = self.config._data.setdefault("profiles", {}).get(profile, {})
-
-            profile_data["scroll_amount"] = self.scroll_spin.value()
-            profile_data["scroll_delay"] = round(self.delay_spin.value(), 1)
-            profile_data["max_scroll_attempts"] = self.max_spin.value()
-            self._save_region_data(profile_data)
-
-            for section, widget in self._backend_widgets.items():
-                profile_data.setdefault(section, {})["chain"] = widget.get_backends()
-
-            # Store back if it was a new profile without inherits
-            if "inherits" not in profile_data and profile != "global":
-                profile_data.setdefault("inherits", "global")
-
-            self.config._data.setdefault("profiles", {})[profile] = profile_data
+            self._sync_current_profile_data()
 
             target_file = self._write_config_file()
             self.statusBar().showMessage(f"Saved to {target_file}", 3000)
         except Exception as exc:
             QMessageBox.critical(self, "Error", f"Failed to save: {exc}")
+
+    def _sync_current_profile_data(self) -> None:
+        """Copy the visible form values into the active profile in memory."""
+        profile = self.profile_combo.currentText()
+        if profile == "global":
+            profile_data = self.config._data.setdefault("global", {})
+        else:
+            profile_data = self.config._data.setdefault("profiles", {}).get(
+                profile, {}
+            )
+
+        profile_data["scroll_amount"] = self.scroll_spin.value()
+        profile_data["scroll_delay"] = round(self.delay_spin.value(), 1)
+        profile_data["max_scroll_attempts"] = self.max_spin.value()
+        self._save_region_data(profile_data)
+
+        for section, widget in self._backend_widgets.items():
+            profile_data.setdefault(section, {})["chain"] = widget.get_backends()
+
+        if "inherits" not in profile_data and profile != "global":
+            profile_data.setdefault("inherits", "global")
+        if profile == "global":
+            self.config._data["global"] = profile_data
+        else:
+            self.config._data.setdefault("profiles", {})[profile] = profile_data
 
     def _write_config_file(self) -> Path:
         """Serialize the in-memory config (trimmed) to config.toml.
@@ -547,6 +670,8 @@ class MainWindow(QMainWindow):
     def _save_region_data(self, profile_data: dict) -> None:
         """Write region plus per-monitor geometry from the region picker."""
         if not self._region:
+            for key in ("region", "monitors", "screen_size"):
+                profile_data.pop(key, None)
             return
         x, y, w, h = self._region
         profile_data["region"] = {"x": x, "y": y, "width": w, "height": h}
@@ -633,7 +758,7 @@ def run_shortcuts_daemon(config: Config | None = None) -> None:
 
     app = QApplication.instance() or QApplication([])
     _apply_app_icon(app)
-    MainWindow(config)  # never shown; sets up the shortcut bridge
+    _window = MainWindow(config)  # retained while the shortcut daemon is running
     logger.info(
         "Shortcuts daemon waiting (start: %s, stop: %s)",
         config.get("capture_shortcut", "") if config else "?",

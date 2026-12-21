@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from textrun.gui.region_selector import _screen_crop_rect
+from PySide6.QtCore import QRect
+
+from textrun.gui.region_selector import _global_rect, _screen_crop_rect
 from textrun.gui.shortcuts import _to_pynput_combo
 
 
@@ -28,8 +30,8 @@ class TestLastProfileState:
             "global": {"scroll_amount": 3, "tts_enabled": False},
             "profiles": {"wayland": {"inherits": "global", "scroll_amount": 4}},
         }
-        app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
-        return MainWindow(Config(data, profile="global")), app
+        _app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
+        return MainWindow(Config(data, profile="global")), _app
 
     def test_profile_switch_persists_key(self, monkeypatch, tmp_path):
         window, _ = self._make_window(monkeypatch, tmp_path)
@@ -95,6 +97,81 @@ class TestLastProfileState:
         data = tomllib.loads(text)
         assert data["global"]["scroll_amount"] == window.scroll_spin.value()
 
+    def test_saving_global_profile_updates_global_settings(
+        self, monkeypatch, tmp_path
+    ):
+        window, _ = self._make_window(monkeypatch, tmp_path)
+        window.profile_combo.setCurrentText("global")
+        window.scroll_spin.setValue(9)
+        window._save_config()
+
+        data = self._read_config(tmp_path)
+        assert data["global"]["scroll_amount"] == 9
+        assert "global" not in data.get("profiles", {})
+
+    def test_clearing_region_removes_saved_region_metadata(
+        self, monkeypatch, tmp_path
+    ):
+        window, _ = self._make_window(monkeypatch, tmp_path)
+        window.config._data["profiles"]["wayland"].update(
+            {
+                "region": {"x": 1, "y": 2, "width": 300, "height": 200},
+                "monitors": [
+                    {
+                        "logical_x": 0,
+                        "logical_y": 0,
+                        "logical_width": 1920,
+                        "logical_height": 1080,
+                        "real_width": 1920,
+                        "real_height": 1080,
+                    }
+                ],
+                "screen_size": {"logical_width": 1920},
+            }
+        )
+        window._on_profile_changed("wayland")
+        window._clear_region()
+        window._save_config()
+
+        data = self._read_config(tmp_path)
+        profile = data["profiles"]["wayland"]
+        assert "region" not in profile
+        assert "monitors" not in profile
+        assert "screen_size" not in profile
+
+    def test_start_capture_uses_unsaved_form_values(self, monkeypatch, tmp_path):
+        import threading
+
+        window, app = self._make_window(monkeypatch, tmp_path)
+        window.profile_combo.setCurrentText("global")
+        window.scroll_spin.setValue(11)
+        seen: dict[str, int] = {}
+        finished = threading.Event()
+
+        class FakeReader:
+            def close(self):
+                return None
+
+        class FakePipeline:
+            def __init__(self, config):
+                seen["scroll_amount"] = config.get("scroll_amount")
+                self.reader = FakeReader()
+                self.last_error = None
+
+            def run(self):
+                finished.set()
+                return ""
+
+            def stop_all(self):
+                return True
+
+        monkeypatch.setattr("textrun.pipeline.Pipeline", FakePipeline)
+        window._start_capture()
+        assert finished.wait(timeout=1)
+        app.processEvents()
+
+        assert seen["scroll_amount"] == 11
+
 
 class TestApplyAppIcon:
     def test_sets_icon_and_desktop_file(self, monkeypatch):
@@ -144,6 +221,44 @@ class TestScreenCropRect:
             (0, 0, 1920, 1080), (960, 540, 1920, 1080), (100, 50)
         )
         assert x >= 0 and y >= 0 and w >= 0 and h >= 0
+
+    def test_selection_on_offset_monitor_translates_once(self):
+        selected = _global_rect(QRect(30, 40, 100, 50), QRect(-1920, 200, 1920, 1080))
+        assert selected == QRect(-1890, 240, 100, 50)
+
+
+class TestReaderWindow:
+    def test_shows_transcript_and_current_line(self, monkeypatch):
+        import threading
+
+        import pytest
+
+        qtwidgets = pytest.importorskip("PySide6.QtWidgets")
+        monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+        from textrun.gui.reader_window import ReaderWindow
+        from textrun.reader import ReaderSession
+
+        started = threading.Event()
+
+        def wait_for_cancel(_line, cancel_event):
+            started.set()
+            cancel_event.wait(timeout=2)
+            return False
+
+        _app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
+        session = ReaderSession(wait_for_cancel)
+        session.start(live=True)
+        session.append_text("first line\nsecond line")
+        assert started.wait(timeout=1)
+
+        window = ReaderWindow(session)
+        window.refresh()
+        assert window.transcript.toPlainText() == "first line\nsecond line"
+        assert "Line 1 / 2" in window.status.text()
+        assert window.transcript.textCursor().selectedText() == "first line"
+
+        window.close()
+        session.close()
 
 
 class TestToPynputCombo:

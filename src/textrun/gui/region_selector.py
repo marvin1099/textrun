@@ -53,6 +53,17 @@ def _qimage_from_pil(img) -> QImage:
     )
 
 
+def _global_rect(local_rect: QRect, screen_geometry: QRect) -> QRect:
+    """Translate a monitor-local selection into global logical coordinates."""
+    local_rect = local_rect.normalized()
+    return QRect(
+        local_rect.x() + screen_geometry.x(),
+        local_rect.y() + screen_geometry.y(),
+        local_rect.width(),
+        local_rect.height(),
+    )
+
+
 def _crop_pil_to_screen(img, screen):
     """Crop a PIL image of the virtual desktop down to one monitor.
 
@@ -107,22 +118,28 @@ def _take_screenshot(screen) -> QPixmap | None:
         qimg = _qimage_from_pil(_crop_pil_to_screen(img, screen))
         if not qimg.isNull():
             return QPixmap.fromImage(qimg)
-    except ImportError:
-        pass
+    except Exception as exc:
+        logger.debug("pyscreenshot selector capture failed: %s", exc)
 
     # Try grim (Wayland wlroots)
     if shutil.which("grim"):
         try:
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
                 tmp = f.name
-            result = subprocess.run(["grim", tmp], capture_output=True, timeout=5)
-            if result.returncode == 0:
-                pixmap = QPixmap(tmp)
+            try:
+                result = subprocess.run(["grim", tmp], capture_output=True, timeout=5)
+                if result.returncode == 0:
+                    from PIL import Image
+
+                    with Image.open(tmp) as img:
+                        cropped = _crop_pil_to_screen(img, screen).convert("RGB")
+                    pixmap = QPixmap.fromImage(_qimage_from_pil(cropped))
+                    if not pixmap.isNull():
+                        return pixmap
+            finally:
                 Path(tmp).unlink(missing_ok=True)
-                if not pixmap.isNull():
-                    return pixmap  # grim cannot crop reliably; full shot fallback
         except Exception:
-            pass
+            logger.debug("grim selector capture failed", exc_info=True)
 
     # Fall back to Qt screen grab (already monitor-sized)
     pixmap = screen.grabWindow(0)
@@ -285,7 +302,7 @@ class QtRegionSelector(QWidget):
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self._start = event.globalPosition().toPoint()
+            self._start = event.position().toPoint()
             self._end = self._start
             self._selecting = True
             self._rect = QRect(self._start, self._end)
@@ -293,22 +310,18 @@ class QtRegionSelector(QWidget):
 
     def mouseMoveEvent(self, event) -> None:
         if self._selecting and event.buttons() & Qt.MouseButton.LeftButton:
-            self._end = event.globalPosition().toPoint()
+            self._end = event.position().toPoint()
             self._rect = QRect(self._start, self._end).normalized()
             self.update()
 
     def mouseReleaseEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton and self._selecting:
             self._selecting = False
-            self._end = event.globalPosition().toPoint()
+            self._end = event.position().toPoint()
             self._rect = QRect(self._start, self._end).normalized()
 
             if self._rect.width() > 5 and self._rect.height() > 5:
-                screen_x = self._rect.x() + self.geometry().x()
-                screen_y = self._rect.y() + self.geometry().y()
-                result = QRect(
-                    screen_x, screen_y, self._rect.width(), self._rect.height()
-                )
+                result = _global_rect(self._rect, self.geometry())
                 self.hide()
                 self.region_selected.emit(result)
             else:
