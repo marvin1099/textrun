@@ -15,7 +15,7 @@ Captures screen content via screenshots, extracts text with OCR, and reads it al
 - **TTS output** reads extracted text aloud via system TTS or command fallback
 - **Live reading** text is spoken while still capturing (`tts.live`), streaming or chunked
 - **Configurable backends** every step (screenshot, scroll, OCR, TTS, audio) is swappable
-- **Global shortcuts** start and stop captures system-wide while the GUI or `--shortcuts` daemon runs (`capture_shortcut`, `capture_shortcut_stop`; Wayland global-shortcuts portal or pynput on X11/Win/Mac)
+- **Global shortcuts** start and control captures system-wide while the GUI or `--shortcuts` daemon runs (Wayland global-shortcuts portal or pynput on X11/Win/Mac)
 - **Mixed-DPI aware** pixel-accurate captures across monitors with different scales
 - **Chain fallback** if a backend fails, the next in chain is tried automatically
 - **Profiles** per-app settings (Firefox, games, terminals) with inheritance from global
@@ -83,7 +83,7 @@ textrun -p wayland
 textrun -p firefox
 textrun -p game-terminal
 
-# Capture a specific region
+# Capture a specific region (logical desktop coordinates)
 textrun -p wayland --region 100,200,800,600
 
 # Save text to file
@@ -211,7 +211,8 @@ stderr = true                # capture stderr
 
 `stdin` accepts a string template (recommended, e.g. `"{text}"` for TTS) or `true`
 (pipes the internal `stdin_text` context key). Stream backends (`type = "stream"`)
-are fed incrementally by the live reader and don't use `stdin`.
+can also use `stdin` for the text sent to their producer; the producer is piped
+to the configured audio player and the whole utterance is cancellable.
 
 ## Profiles
 
@@ -287,6 +288,8 @@ Features:
 - **Region picker** click and drag to select capture area
 - **Backend reorder** drag and drop to change fallback order
 - **Start/Stop buttons + global shortcuts** capture without touching the CLI
+- **Reader controls** skip, go back/forward by line, and jump to 5-line boundaries
+- **Read-along window** shows the transcript and highlights the current line; move it to another screen
 - **Copy command** copies `textrun -p <profile>` to clipboard
 - **Save config** writes settings to `~/.config/textrun/config.toml`
 
@@ -367,16 +370,35 @@ live = true             # read incrementally during capture
 live_queue_chunks = true  # see below
 ```
 
-- **Streaming TTS** (`piper-stream`): synthesis and playback run as a
-  continuous pipeline words come out as lines are confirmed stable.
-- **Chunked TTS** (all other backends): confirmed text is queued and
-  spoken chunk-by-chunk; `live_queue_chunks` controls whether chunks are
-  pre-synthesized ahead of playback.
+- Confirmed OCR lines are queued and spoken individually so line navigation
+  and cancellation remain available while capture continues.
+- `piper-stream` still streams synthesis into playback, but does so per
+  confirmed line so the current line can be cancelled or skipped.
+- With `live_queue_chunks = false`, readback waits until capture finishes.
 
 The stitcher holds back the last two lines until later frames confirm
-them; when capture ends they are flushed and read too. The stop shortcut
-cuts off reading immediately. If live playback never produced audio,
-textrun falls back to one batch read at the end.
+them; when capture ends they are flushed and read too. **Stop Capture**
+stops scrolling and finishes reading the collected text. **Stop Reading**
+cancels active and queued speech but leaves capture running. **Stop All**
+ends both immediately while preserving the collected text.
+
+The default global shortcuts are:
+
+| Action | Shortcut |
+|--------|----------|
+| Start capture | `CTRL+ALT+X` |
+| Stop capture, finish readback | `CTRL+ALT+Z` |
+| Stop reading only | `CTRL+ALT+V` |
+| Skip current line | `CTRL+ALT+C` |
+| Stop capture and readback | `CTRL+ALT+SHIFT+X` |
+
+Shortcut bindings are configurable in `[global]`. Reader buttons also provide
+previous/next line and previous/next 5-line boundary navigation. Navigation
+clamps to the available transcript.
+
+Each run writes intermediate screenshots and text to a private, unique
+subdirectory under `output_dir`, preventing concurrent runs from overwriting
+one another.
 
 ## Optional dependencies
 
