@@ -1,4 +1,4 @@
-"""Global shortcut support for starting captures.
+"""Global shortcut support for capture and reader controls.
 
 Two backends behind one Qt-friendly interface:
 - Wayland: global-shortcut-portal (org.freedesktop.portal.GlobalShortcuts)

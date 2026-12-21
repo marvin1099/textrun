@@ -8,6 +8,26 @@ from textrun.gui.region_selector import _global_rect, _screen_crop_rect
 from textrun.gui.shortcuts import _to_pynput_combo
 
 
+def _install_fake_shortcut_bridge(monkeypatch) -> None:
+    class Signal:
+        def connect(self, _callback):
+            return None
+
+    class Bridge:
+        def __init__(self, _app_id, _shortcuts, parent=None):
+            self.activated = Signal()
+            self.registered = Signal()
+            self.failed = Signal()
+
+        def start(self):
+            return None
+
+        def stop(self):
+            return None
+
+    monkeypatch.setattr("textrun.gui.shortcuts.GlobalShortcutBridge", Bridge)
+
+
 class TestLastProfileState:
     @staticmethod
     def _read_config(tmp_path):
@@ -23,6 +43,7 @@ class TestLastProfileState:
         qtwidgets = pytest.importorskip("PySide6.QtWidgets")
         monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        _install_fake_shortcut_bridge(monkeypatch)
         from textrun.config import Config
         from textrun.gui.main_window import MainWindow
 
@@ -85,6 +106,7 @@ class TestLastProfileState:
         from textrun.config import load_config
         from textrun.gui.main_window import MainWindow
 
+        _install_fake_shortcut_bridge(monkeypatch)
         qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
         window = MainWindow(load_config())
         window._save_config()
@@ -171,6 +193,177 @@ class TestLastProfileState:
         app.processEvents()
 
         assert seen["scroll_amount"] == 11
+
+
+class TestShortcutSettingsDialog:
+    def test_edits_and_clears_shortcuts_for_every_reader_action(self, monkeypatch):
+        import pytest
+
+        qtwidgets = pytest.importorskip("PySide6.QtWidgets")
+        qtgui = pytest.importorskip("PySide6.QtGui")
+        monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+        from textrun.gui.shortcut_settings import ShortcutSettingsDialog
+
+        _app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
+        dialog = ShortcutSettingsDialog()
+
+        expected_keys = {
+            "capture_shortcut",
+            "capture_shortcut_stop",
+            "capture_shortcut_stop_reading",
+            "capture_shortcut_skip_line",
+            "capture_shortcut_stop_all",
+            "capture_shortcut_previous_line",
+            "capture_shortcut_next_line",
+            "capture_shortcut_previous_five_line",
+            "capture_shortcut_next_five_line",
+        }
+        edits = dialog.findChildren(qtwidgets.QKeySequenceEdit)
+        assert {edit.objectName() for edit in edits} == expected_keys
+
+        custom = dialog.findChild(
+            qtwidgets.QKeySequenceEdit, "capture_shortcut_next_line"
+        )
+        clear_button = dialog.findChild(
+            qtwidgets.QPushButton, "capture_shortcut_stop_reading_clear"
+        )
+        custom.setKeySequence(qtgui.QKeySequence("Ctrl+Alt+Right"))
+        clear_button.click()
+
+        values = dialog.shortcut_values()
+        assert values["capture_shortcut"] == "CTRL+ALT+X"
+        assert values["capture_shortcut_next_line"] == "CTRL+ALT+RIGHT"
+        assert values["capture_shortcut_stop_reading"] == ""
+
+
+class TestGlobalShortcutEditor:
+    def test_saves_bindings_and_registers_every_reader_action(
+        self, monkeypatch, tmp_path
+    ):
+        import tomllib
+
+        import pytest
+
+        qtcore = pytest.importorskip("PySide6.QtCore")
+        qtwidgets = pytest.importorskip("PySide6.QtWidgets")
+        qtgui = pytest.importorskip("PySide6.QtGui")
+        monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+
+        import textrun.gui.shortcuts as shortcuts_module
+        from textrun.config import Config
+        from textrun.gui.main_window import MainWindow
+
+        registrations = []
+        bridges = []
+        reader_actions = []
+
+        class FakeSignal:
+            def __init__(self):
+                self.callbacks = []
+
+            def connect(self, _callback):
+                self.callbacks.append(_callback)
+
+            def emit(self, *args):
+                for callback in self.callbacks:
+                    callback(*args)
+
+        class FakeBridge:
+            def __init__(self, _app_id, shortcuts, parent=None):
+                self.shortcuts = shortcuts
+                self.activated = FakeSignal()
+                self.registered = FakeSignal()
+                self.failed = FakeSignal()
+                bridges.append(self)
+
+            def start(self):
+                registrations.append(self.shortcuts)
+
+            def stop(self):
+                return None
+
+        monkeypatch.setattr(shortcuts_module, "GlobalShortcutBridge", FakeBridge)
+        app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
+        window = MainWindow(Config({"global": {"tts_enabled": False}}))
+
+        expected_ids = {
+            "start-capture",
+            "stop-capture",
+            "stop-reading",
+            "skip-line",
+            "stop-all",
+            "previous-line",
+            "next-line",
+            "previous-five-line",
+            "next-five-line",
+        }
+        assert {item["id"] for item in registrations[-1]} == expected_ids
+
+        class FakeReader:
+            def previous_line(self):
+                reader_actions.append("previous_line")
+                return 1
+
+            def next_line(self):
+                reader_actions.append("next_line")
+                return 2
+
+            def previous_five_line(self):
+                reader_actions.append("previous_five_line")
+                return 3
+
+            def next_five_line(self):
+                reader_actions.append("next_five_line")
+                return 4
+
+        class FakePipeline:
+            reader = FakeReader()
+
+        window._pipeline = FakePipeline()
+        for shortcut_id in (
+            "previous-line",
+            "next-line",
+            "previous-five-line",
+            "next-five-line",
+        ):
+            bridges[0].activated.emit(shortcut_id)
+        assert reader_actions == [
+            "previous_line",
+            "next_line",
+            "previous_five_line",
+            "next_five_line",
+        ]
+
+        edit_button = window.findChild(
+            qtwidgets.QPushButton, "global_shortcuts_button"
+        )
+        assert edit_button is not None
+
+        def update_dialog():
+            dialog = app.activeModalWidget()
+            edit = dialog.findChild(
+                qtwidgets.QKeySequenceEdit, "capture_shortcut_previous_line"
+            )
+            edit.setKeySequence(qtgui.QKeySequence("Ctrl+Alt+P"))
+            dialog.accept()
+
+        qtcore.QTimer.singleShot(0, update_dialog)
+        edit_button.click()
+
+        saved = tomllib.loads(
+            (tmp_path / "textrun" / "config.toml").read_text(encoding="utf-8")
+        )
+        assert saved["global"]["capture_shortcut_previous_line"] == "CTRL+ALT+P"
+        assert {
+            item["id"] for item in registrations[-1]
+        } == expected_ids
+        previous_line = next(
+            item
+            for item in registrations[-1]
+            if item["id"] == "previous-line"
+        )
+        assert previous_line["trigger"] == "CTRL+ALT+P"
 
 
 class TestApplyAppIcon:

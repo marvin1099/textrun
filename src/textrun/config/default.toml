@@ -40,6 +40,11 @@ capture_shortcut_stop_reading = "CTRL+ALT+V"
 capture_shortcut_skip_line = "CTRL+ALT+C"
 # Stop capture and readback immediately.
 capture_shortcut_stop_all = "CTRL+ALT+SHIFT+X"
+# Reader navigation: previous/next line and previous/next five-line boundary.
+capture_shortcut_previous_line = "CTRL+ALT+LEFT"
+capture_shortcut_next_line = "CTRL+ALT+RIGHT"
+capture_shortcut_previous_five_line = "CTRL+ALT+SHIFT+LEFT"
+capture_shortcut_next_five_line = "CTRL+ALT+SHIFT+RIGHT"
 #
 # ── Capture area (written by the GUI region picker) ─────────
 # These keys live in a profile (e.g. [profiles.wayland]) and are normally

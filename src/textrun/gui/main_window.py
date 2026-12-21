@@ -20,6 +20,7 @@ from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QGroupBox,
     QHBoxLayout,
@@ -44,6 +45,7 @@ from textrun.config import (
     trim_profile,
 )
 from textrun.gui.region_selector import QtRegionSelector, select_region
+from textrun.gui.shortcut_settings import SHORTCUT_ACTIONS, ShortcutSettingsDialog
 
 logger = logging.getLogger(__name__)
 
@@ -146,28 +148,7 @@ class MainWindow(QMainWindow):
         if last and self.profile_combo.findText(last) >= 0:
             self.profile_combo.setCurrentText(last)
 
-        # Global shortcuts to start/stop capturing (portal / pynput)
-        trigger = self.config.get("capture_shortcut", "")
-        stop_trigger = self.config.get("capture_shortcut_stop", "")
-        stop_reading_trigger = self.config.get("capture_shortcut_stop_reading", "")
-        skip_line_trigger = self.config.get("capture_shortcut_skip_line", "")
-        stop_all_trigger = self.config.get("capture_shortcut_stop_all", "")
-        if any(
-            (
-                trigger,
-                stop_trigger,
-                stop_reading_trigger,
-                skip_line_trigger,
-                stop_all_trigger,
-            )
-        ):
-            self._setup_global_shortcut(
-                trigger,
-                stop_trigger,
-                stop_reading_trigger,
-                skip_line_trigger,
-                stop_all_trigger,
-            )
+        self._setup_global_shortcuts()
 
     def _build_profile_row(self) -> QGroupBox:
         group = QGroupBox("Profile")
@@ -231,6 +212,11 @@ class MainWindow(QMainWindow):
         self.max_spin.setRange(1, 500)
         self.max_spin.setValue(self.config.get("max_scroll_attempts", 50))
         layout.addWidget(self.max_spin)
+
+        btn_shortcuts = QPushButton("Global Shortcuts…")
+        btn_shortcuts.setObjectName("global_shortcuts_button")
+        btn_shortcuts.clicked.connect(self._edit_global_shortcuts)
+        layout.addWidget(btn_shortcuts)
         return group
 
     def _build_reader_controls(self) -> QGroupBox:
@@ -439,29 +425,26 @@ class MainWindow(QMainWindow):
             )
         return monitors or None
 
-    def _setup_global_shortcut(
-        self,
-        trigger: str,
-        stop_trigger: str = "",
-        stop_reading_trigger: str = "",
-        skip_line_trigger: str = "",
-        stop_all_trigger: str = "",
-    ) -> None:
+    def _setup_global_shortcuts(self) -> None:
         from textrun.gui.shortcuts import GlobalShortcutBridge
 
-        shortcuts = []
-        entries = [
-            ("start-capture", "Start textrun text capture", trigger),
-            ("stop-capture", "Stop capture and finish readback", stop_trigger),
-            ("stop-reading", "Stop current and queued readback", stop_reading_trigger),
-            ("skip-line", "Skip the current readback line", skip_line_trigger),
-            ("stop-all", "Stop capture and readback", stop_all_trigger),
+        if self._shortcut_bridge is not None:
+            self._shortcut_bridge.stop()
+            self._shortcut_bridge = None
+
+        values = self._global_shortcut_values()
+        shortcuts = [
+            {
+                "id": action.shortcut_id,
+                "description": action.description,
+                "trigger": values[action.config_key],
+            }
+            for action in SHORTCUT_ACTIONS
+            if values[action.config_key]
         ]
-        shortcuts.extend(
-            {"id": sid, "description": description, "trigger": shortcut}
-            for sid, description, shortcut in entries
-            if shortcut
-        )
+        if not shortcuts:
+            return
+
         bridge = GlobalShortcutBridge("org.textrun.Textrun", shortcuts, parent=self)
         bridge.activated.connect(self._on_shortcut_activated)
         bridge.registered.connect(self._on_shortcuts_registered)
@@ -472,6 +455,47 @@ class MainWindow(QMainWindow):
         )
         bridge.start()
         self._shortcut_bridge = bridge
+
+    def _global_shortcut_values(self) -> dict[str, str]:
+        """Return global bindings, using defaults for keys absent in old configs."""
+        global_cfg = self.config._data.get("global", {})
+        return {
+            action.config_key: global_cfg.get(action.config_key, action.default)
+            for action in SHORTCUT_ACTIONS
+        }
+
+    def _edit_global_shortcuts(self) -> None:
+        dialog = ShortcutSettingsDialog(self._global_shortcut_values(), self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        self._sync_current_profile_data()
+        global_cfg = self.config._data.setdefault("global", {})
+        previous = {
+            action.config_key: (
+                action.config_key in global_cfg,
+                global_cfg.get(action.config_key),
+            )
+            for action in SHORTCUT_ACTIONS
+        }
+        global_cfg.update(dialog.shortcut_values())
+        try:
+            target_file = self._write_config_file()
+        except Exception as exc:
+            for key, (was_present, value) in previous.items():
+                if was_present:
+                    global_cfg[key] = value
+                else:
+                    global_cfg.pop(key, None)
+            QMessageBox.critical(self, "Error", f"Failed to save shortcuts: {exc}")
+            return
+
+        self.config = Config(
+            self.config._data,
+            profile=self.profile_combo.currentText() or "global",
+        )
+        self._setup_global_shortcuts()
+        self.statusBar().showMessage(f"Saved shortcuts to {target_file}", 4000)
 
     def _on_shortcuts_registered(self, info: list) -> None:
         if info:
@@ -491,6 +515,14 @@ class MainWindow(QMainWindow):
             self._reader_action("skip_line")
         elif shortcut_id == "stop-all":
             self._stop_all()
+        elif shortcut_id == "previous-line":
+            self._reader_action("previous_line")
+        elif shortcut_id == "next-line":
+            self._reader_action("next_line")
+        elif shortcut_id == "previous-five-line":
+            self._reader_action("previous_five_line")
+        elif shortcut_id == "next-five-line":
+            self._reader_action("next_five_line")
 
     def _start_capture(self) -> None:
         if self._capture_running:

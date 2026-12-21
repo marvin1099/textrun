@@ -15,7 +15,7 @@ Captures screen content via screenshots, extracts text with OCR, and reads it al
 - **TTS output** reads extracted text aloud via system TTS or command fallback
 - **Live reading** text is spoken while still capturing (`tts.live`), streaming or chunked
 - **Configurable backends** every step (screenshot, scroll, OCR, TTS, audio) is swappable
-- **Global shortcuts** start and control captures system-wide while the GUI or `--shortcuts` daemon runs (Wayland global-shortcuts portal or pynput on X11/Win/Mac)
+- **Global shortcuts** control capture and reader navigation system-wide while the GUI or `--shortcuts` daemon runs (Wayland global-shortcuts portal or pynput on X11/Win/Mac)
 - **Mixed-DPI aware** pixel-accurate captures across monitors with different scales
 - **Chain fallback** if a backend fails, the next in chain is tried automatically
 - **Profiles** per-app settings (Firefox, games, terminals) with inheritance from global
@@ -382,7 +382,8 @@ stops scrolling and finishes reading the collected text. **Stop Reading**
 cancels active and queued speech but leaves capture running. **Stop All**
 ends both immediately while preserving the collected text.
 
-The default global shortcuts are:
+Global shortcuts can be edited in the GUI using **Global Shortcuts…**; clear
+an entry there to disable it. The defaults are:
 
 | Action | Shortcut |
 |--------|----------|
@@ -391,6 +392,10 @@ The default global shortcuts are:
 | Stop reading only | `CTRL+ALT+V` |
 | Skip current line | `CTRL+ALT+C` |
 | Stop capture and readback | `CTRL+ALT+SHIFT+X` |
+| Previous line | `CTRL+ALT+LEFT` |
+| Next line | `CTRL+ALT+RIGHT` |
+| Previous 5-line boundary | `CTRL+ALT+SHIFT+LEFT` |
+| Next 5-line boundary | `CTRL+ALT+SHIFT+RIGHT` |
 
 Shortcut bindings are configurable in `[global]`. Reader buttons also provide
 previous/next line and previous/next 5-line boundary navigation. Navigation
