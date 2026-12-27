@@ -37,8 +37,6 @@ def deduplicate_lines(existing: list[str], new_lines: list[str]) -> list[str]:
     )
     return existing + new_lines
 
-    return existing + new_lines
-
 
 def _normalize(line: str) -> str:
     """Normalize a line for comparison (strip, collapse whitespace)."""
@@ -107,6 +105,27 @@ def _normalized(lines: list[str]) -> list[str]:
     return [_normalize(line) for line in lines]
 
 
+def _attach_blank_rows(lines: list[str]) -> list[str]:
+    """Attach whitespace to the next text row so it cannot shift alignment."""
+    rows: list[str] = []
+    blanks: list[str] = []
+    for line in lines:
+        if not line.strip():
+            blanks.append(line)
+        else:
+            rows.append("\n".join([*blanks, line]))
+            blanks.clear()
+    return rows + blanks
+
+
+def _merge_spacing(row: str, other: str) -> str:
+    """Keep a break seen in either frame when both agree on the row's text."""
+    prefix, _, _ = other.rpartition("\n")
+    if other.count("\n") > row.count("\n") and _lines_match(row, other):
+        return prefix + "\n" + row.rsplit("\n", 1)[-1]
+    return row
+
+
 def find_frame_offset(
     prev: list[str], cur: list[str], min_fraction: float = 0.1, min_abs: int = 3
 ) -> int | None:
@@ -136,7 +155,12 @@ def find_frame_offset(
     return a - b
 
 
-def stitch_frames(frames: list[list[str]], edge_lines: int = 2) -> list[str]:
+def stitch_frames(
+    frames: list[list[str]],
+    edge_lines: int = 2,
+    *,
+    confirmed_rows: list[str] | None = None,
+) -> list[str]:
     """Align all frames on a shared document timeline and merge them.
 
     Each frame's start position is computed by chaining pairwise offsets
@@ -148,10 +172,12 @@ def stitch_frames(frames: list[list[str]], edge_lines: int = 2) -> list[str]:
     and OCR to garbage. They are treated as weak evidence: interior lines
     fill document slots first, and edge lines only fill slots no frame saw
     cleanly (e.g. the true start/end of the document).
+    Confirmed rows from live reading take priority, keeping its cursor stable.
     """
     if not frames:
         return []
 
+    frames = [_attach_blank_rows(frame) for frame in frames]
     positions: list[int] = [0]
     for i in range(1, len(frames)):
         offset = find_frame_offset(frames[i - 1], frames[i])
@@ -184,10 +210,15 @@ def stitch_frames(frames: list[list[str]], edge_lines: int = 2) -> list[str]:
                 if is_strong(frame, k) != strong_pass:
                     continue
                 idx = positions[i] + k
-                if doc[idx] is None or (not str(doc[idx]).strip() and line.strip()):
+                existing = doc[idx]
+                if existing is None or (not existing.strip() and line.strip()):
                     doc[idx] = line
+                else:
+                    doc[idx] = _merge_spacing(existing, line)
 
-    return [line if line is not None else "" for line in doc]
+    if confirmed_rows:
+        doc[: len(confirmed_rows)] = confirmed_rows
+    return [row for line in doc for row in (line or "").split("\n")]
 
 
 def stitch_text(frames: list[str]) -> str:
@@ -218,6 +249,7 @@ class LiveStitcher:
         self.frames: list[list[str]] = []
         self.positions: list[int] = [0]
         self.fed = 0
+        self.doc: list[str | None] = []
 
     def _is_strong(self, frame_index: int, k: int, n: int) -> bool:
         # Bottom edge always unsure; top edge unsure except on frame 0
@@ -227,6 +259,7 @@ class LiveStitcher:
         """Add a captured frame, return newly confirmed text ('' if none)."""
         if not lines:
             return ""
+        lines = _attach_blank_rows(lines)
         if self.frames:
             offset = find_frame_offset(self.frames[-1], lines)
             if offset is not None and 0 <= offset <= len(self.frames[-1]):
@@ -239,7 +272,6 @@ class LiveStitcher:
         total = max(self.positions[i] + len(f) for i, f in enumerate(self.frames))
         doc: list[str | None] = [None] * total
         strong = [False] * total
-        self.doc = doc
 
         def fill(frame_index: int, want_strong: bool) -> None:
             frame = self.frames[frame_index]
@@ -247,17 +279,25 @@ class LiveStitcher:
                 if self._is_strong(frame_index, k, len(frame)) != want_strong:
                     continue
                 idx = self.positions[frame_index] + k
-                if doc[idx] is None or (
-                    want_strong and line.strip() and not str(doc[idx]).strip()
+                existing = doc[idx]
+                if existing is None or (
+                    want_strong and line.strip() and not existing.strip()
                 ):
                     doc[idx] = line
                     if want_strong:
                         strong[idx] = True
+                else:
+                    doc[idx] = _merge_spacing(existing, line)
 
         for i in range(len(self.frames)):
             fill(i, True)
         for i in range(len(self.frames)):
             fill(i, False)
+
+        # A later frame may improve the tail, but must not shift reader rows
+        # that have already been published (including their section spacing).
+        doc[: self.fed] = self.doc[: self.fed]
+        self.doc = doc
 
         # Only hand out up to the last strongly-captured line, minus holdback
         safe_end = len(doc) - self.holdback
@@ -269,9 +309,16 @@ class LiveStitcher:
             line if line is not None else "" for line in doc[self.fed : safe_end]
         ]
         self.fed = safe_end
-        if not any(line.strip() for line in delta_lines):
+        if not delta_lines:
             return ""
         return "\n".join(delta_lines) + "\n"
+
+    def final_text(self) -> str:
+        """Stitch the remaining rows without changing the published prefix."""
+        confirmed = [row or "" for row in self.doc[: self.fed]]
+        return "\n".join(
+            stitch_frames(self.frames, self.edge_lines, confirmed_rows=confirmed)
+        )
 
     @property
     def fed_chars(self) -> int:

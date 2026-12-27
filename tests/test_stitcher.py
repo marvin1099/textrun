@@ -17,6 +17,18 @@ def test_stitch_frames_preserves_repeated_headings() -> None:
     assert stitch_frames([first, second]) == first + ["Heading.", "Fifth."]
 
 
+def test_section_break_does_not_shift_overlapping_visual_rows():
+    first = ["Intro", "First", "Second", "", "Heading", "Third"]
+    second = ["First", "Second", "Heading", "Third", "Fourth"]
+    expected = first + ["Fourth"]
+    assert stitch_frames([first, second]) == expected
+
+    stitcher = LiveStitcher(edge_lines=0, holdback=1)
+    prefix = stitcher.add_frame(first) + stitcher.add_frame(second)
+    assert stitcher.final_text().startswith(prefix)
+    assert stitcher.final_text().splitlines() == expected
+
+
 class TestFindOverlap:
     def test_perfect_overlap(self):
         a = ["line1", "line2", "line3"]

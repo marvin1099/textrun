@@ -163,6 +163,7 @@ stdin = "wheel -{scroll_amount}"
 # OCR backend chain
 [global.ocr]
 chain = ["tesseract", "rapidocr"]
+layout = true
 
 [global.ocr.backends.tesseract]
 type = "library"
@@ -173,12 +174,24 @@ args = { image = "{image_path}", lang = "{language}" }
 # TTS backend chain
 [global.tts]
 chain = ["speechd", "pyttsx3", "piper", "espeak-ng"]
+prefetch_depth = 3
 
 [global.tts.backends.speechd]
 type = "adapter"
 adapter = "textrun.adapters"
 function = "speechd_say"
 ```
+
+Tesseract uses word positions to keep visual rows and insert paragraph breaks
+where it sees larger gaps, including headings separated by whitespace. Set
+`layout = false` under `[global.ocr]` to use Tesseract's plain-text output.
+Other OCR backends continue to use their configured output.
+
+The reader joins wrapped rows and splits speech at sentence or paragraph
+boundaries, while keeping the transcript's visual line numbers. File-based TTS
+such as Piper prepares up to `prefetch_depth` upcoming utterances, one at a time,
+during playback. Set it to `0` to disable prefetch or up to `8` to look further
+ahead. Pausing, skipping, or jumping discards queued speech.
 
 ### Placeholders
 

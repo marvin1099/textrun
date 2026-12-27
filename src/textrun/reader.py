@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
+
+UtteranceToken = tuple[int, int, int]  # generation, visual row, character offset
+_SENTENCE_END = re.compile(
+    r"""[.!?…]+["'”’)\]}»]*(?=\s|$)|[。！？]+["'”’）】」』]*"""
+)
+_ABBREVIATION = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|e\.g|i\.e)\.$")
+_MAX_UTTERANCE_CHARS = 500
 
 
 @dataclass(frozen=True)
@@ -35,6 +43,11 @@ class ReaderUtterance:
     generation: int
     start_index: int
     text: str
+    offset: int = 0
+
+    @property
+    def token(self) -> UtteranceToken:
+        return self.generation, self.start_index, self.offset
 
 
 class ReaderSession:
@@ -57,9 +70,11 @@ class ReaderSession:
         self._lines: list[str] = []
         self._text = ""
         self._cursor = 0
+        self._cursor_offset = 0
         self._position = -1
         self._active_index: int | None = None
         self._active_end_index: int | None = None
+        self._active_end_offset = 0
         self._active_cancel: threading.Event | None = None
         self._interruptions_pending = 0
         self._generation = 0
@@ -125,6 +140,7 @@ class ReaderSession:
             self._reading_enabled = False
             self._paused = False
             self._cursor = len(self._lines)
+            self._cursor_offset = 0
             self._generation += 1
             interrupt = self._cancel_active_locked()
             self._condition.notify_all()
@@ -175,6 +191,11 @@ class ReaderSession:
                 self._text = final_text
                 self._lines = final_text.splitlines()
                 self._cursor = min(self._cursor, len(self._lines))
+                if (
+                    self._cursor == len(self._lines)
+                    or self._cursor_offset >= len(self._lines[self._cursor])
+                ):
+                    self._cursor_offset = 0
                 if self._position >= len(self._lines):
                     self._position = len(self._lines) - 1
                 if self._active_index is not None:
@@ -366,7 +387,7 @@ class ReaderSession:
                     return False
                 self._condition.wait(remaining)
 
-    def active_utterance_token(self) -> tuple[int, int] | None:
+    def active_utterance_token(self) -> UtteranceToken | None:
         """Return the active utterance identity, if it has not been cancelled."""
         with self._condition:
             if (
@@ -375,60 +396,34 @@ class ReaderSession:
                 or self._active_cancel.is_set()
             ):
                 return None
-            return self._generation, self._active_index
+            return self._generation, self._active_index, self._cursor_offset
 
-    def lookahead_utterance(self) -> ReaderUtterance | None:
-        """Return the next complete-or-currently-buffered speech chunk."""
+    def lookahead_utterances(
+        self, token: UtteranceToken, limit: int
+    ) -> list[ReaderUtterance]:
+        """Return up to limit stable chunks following the specified active speech."""
         with self._condition:
             if (
-                self._active_index is None
+                self.active_utterance_token() != token
                 or self._active_end_index is None
-                or self._active_cancel is None
-                or self._active_cancel.is_set()
                 or not self._reading_enabled
                 or self._paused
             ):
-                return None
-            start = self._next_spoken_index_locked(self._active_end_index + 1)
-            if start >= len(self._lines):
-                return None
-            chunk = self._speech_chunk_locked(start)
-            if chunk is None or not chunk[0].strip():
-                return None
-            return ReaderUtterance(self._generation, start, chunk[0])
-
-    def is_utterance_pending(self, utterance: ReaderUtterance) -> bool:
-        """Check that a prefetched utterance still matches the reader cursor."""
-        with self._condition:
-            if (
-                utterance.generation != self._generation
-                or not self._reading_enabled
-                or self._paused
-            ):
-                return False
-            if self._active_index is not None:
-                if (
-                    self._active_cancel is None
-                    or self._active_cancel.is_set()
-                    or self._active_end_index is None
-                ):
-                    return False
-                pending_index = self._active_end_index + 1
-            else:
-                pending_index = self._cursor
-            pending_index = self._next_spoken_index_locked(pending_index)
-            if (
-                pending_index >= len(self._lines)
-                or pending_index != utterance.start_index
-            ):
-                return False
-            chunk = self._speech_chunk_locked(pending_index)
-            return chunk is not None and chunk[0] == utterance.text
-
-    def _next_spoken_index_locked(self, index: int) -> int:
-        while index < len(self._lines) and not self._lines[index].strip():
-            index += 1
-        return index
+                return []
+            offset = self._active_end_offset
+            index = self._active_end_index + (offset == 0)
+            pending = []
+            while index < len(self._lines) and len(pending) < limit:
+                chunk = self._speech_chunk_locked(index, offset, allow_partial=False)
+                if chunk is None:
+                    break
+                text, end, next_offset = chunk
+                if text:
+                    pending.append(
+                        ReaderUtterance(self._generation, index, text, offset)
+                    )
+                index, offset = end + (next_offset == 0), next_offset
+            return pending
 
     def close(self, timeout: float = 2.0) -> bool:
         """Stop this session and report whether its worker has exited."""
@@ -445,27 +440,38 @@ class ReaderSession:
         index = self._active_index if self._active_index is not None else self._position
         return index + 1 if index >= 0 else None
 
-    def _speech_chunk_locked(self, start: int) -> tuple[str, int] | None:
-        """Join rows to a sentence boundary, or flush buffered live rows."""
-        first = self._lines[start].strip()
-        if not first:
-            return "", start
-        parts = [first]
+    def _speech_chunk_locked(
+        self, start: int, offset: int, *, allow_partial: bool = True
+    ) -> tuple[str, int, int] | None:
+        """Return speech, final visual row, and offset if that row continues."""
+        parts: list[str] = []
         end = start
-        if _sentence_ended(first):
-            return first, end
-
-        for index in range(start + 1, len(self._lines)):
-            text = self._lines[index].strip()
+        budget = _MAX_UTTERANCE_CHARS
+        for index in range(start, len(self._lines)):
+            remainder = self._lines[index][offset:]
+            text = remainder.strip()
             if not text:
-                return " ".join(parts), end
-            parts.append(text)
+                return " ".join(parts), end, 0
+            boundary = _sentence_boundary(text)
+            cut = boundary if boundary is not None else len(text)
+            if cut > budget:
+                cut = text.rfind(" ", 0, budget + 1)
+                if cut < 1:
+                    if parts:
+                        return " ".join(parts), end, 0
+                    cut = budget
+            parts.append(text[:cut])
             end = index
-            if _sentence_ended(text):
-                return " ".join(parts), end
+            if cut < len(text):
+                leading_space = len(remainder) - len(remainder.lstrip())
+                return " ".join(parts), end, offset + leading_space + cut
+            budget -= len(text) + 1
+            if boundary is not None or budget <= 0:
+                return " ".join(parts), end, 0
+            offset = 0
 
-        if self._capture_finished or (self._live and end > start):
-            return " ".join(parts), end
+        if self._capture_finished or (allow_partial and self._live and end > start):
+            return " ".join(parts), end, 0
         return None
 
     def _move_to_index(self, target: int) -> tuple[int | None, bool]:
@@ -476,6 +482,7 @@ class ReaderSession:
         self._paused = False
         self._generation += 1
         self._cursor = target
+        self._cursor_offset = 0
         self._position = target
         interrupt = self._cancel_active_locked()
         self._condition.notify_all()
@@ -485,6 +492,7 @@ class ReaderSession:
         self._paused = False
         self._generation += 1
         self._cursor = len(self._lines)
+        self._cursor_offset = 0
         interrupt = self._cancel_active_locked()
         self._condition.notify_all()
         return interrupt
@@ -523,15 +531,16 @@ class ReaderSession:
                         and self._interruptions_pending == 0
                     ):
                         index = self._cursor
-                        chunk = self._speech_chunk_locked(index)
+                        chunk = self._speech_chunk_locked(index, self._cursor_offset)
                         if chunk is None:
                             self._condition.wait()
                             continue
-                        line, end_index = chunk
+                        line, end_index, next_offset = chunk
                         cancel = threading.Event()
                         generation = self._generation
                         self._active_index = index
                         self._active_end_index = end_index
+                        self._active_end_offset = next_offset
                         self._active_cancel = cancel
                         self._position = index
                         break
@@ -556,15 +565,16 @@ class ReaderSession:
                     self._active_index = None
                     self._active_end_index = None
                 if generation == self._generation and self._cursor == index:
-                    self._cursor = min(end_index + 1, len(self._lines))
+                    self._cursor = min(end_index + (next_offset == 0), len(self._lines))
+                    self._cursor_offset = next_offset
                     self._position = min(end_index, len(self._lines) - 1)
                 self._condition.notify_all()
 
 
-def _sentence_ended(text: str) -> bool:
-    """Check sentence-ending punctuation, ignoring trailing quote/bracket marks."""
-    closing = "\"'”’)]}»"
-    ending = text.rstrip()
-    while ending and ending[-1] in closing:
-        ending = ending[:-1].rstrip()
-    return ending.endswith((".", "!", "?", "…"))
+def _sentence_boundary(text: str) -> int | None:
+    """Find a sentence ending without splitting at common abbreviations."""
+    for match in _SENTENCE_END.finditer(text):
+        if match.group() == "." and _ABBREVIATION.search(text, 0, match.end()):
+            continue
+        return match.end()
+    return None

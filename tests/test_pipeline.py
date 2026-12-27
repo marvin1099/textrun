@@ -60,15 +60,14 @@ def test_last_capture_attempt_does_not_scroll(monkeypatch, tmp_path) -> None:
     assert scroll_calls == []
 
 
-def test_file_tts_prefetches_across_blank_lines_during_playback(
+def test_file_tts_prefetches_multiple_utterances_during_playback(
     monkeypatch, tmp_path
 ) -> None:
     from textrun.backends import audio, tts
 
     scroll_calls: list[bool] = []
-    _install_capture_backends(
-        monkeypatch, "First sentence.\n\nSecond sentence.", scroll_calls
-    )
+    transcript = "First sentence.\n\nDr. Vale spoke. Third sentence!\nFourth sentence."
+    _install_capture_backends(monkeypatch, transcript, scroll_calls)
     pipeline = Pipeline(
         _config(
             tmp_path,
@@ -82,15 +81,15 @@ def test_file_tts_prefetches_across_blank_lines_during_playback(
     )
     synthesized: list[tuple[str, str]] = []
     played: list[str] = []
-    second_synthesis_done = threading.Event()
+    fourth_synthesis_done = threading.Event()
 
     def synthesize(_config, context, skip=None):
         path = Path(context["tts_output_path"])
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(context["text"].encode())
         synthesized.append((context["text"], str(path)))
-        if context["text"] == "Second sentence.":
-            second_synthesis_done.set()
+        if context["text"] == "Fourth sentence.":
+            fourth_synthesis_done.set()
         return BackendResult(
             success=True,
             output=str(path),
@@ -100,20 +99,23 @@ def test_file_tts_prefetches_across_blank_lines_during_playback(
     def play(_config, context, skip=None):
         played.append(context["audio_path"])
         if len(played) == 1:
-            assert second_synthesis_done.wait(timeout=2)
+            assert fourth_synthesis_done.wait(timeout=2)
         return BackendResult(success=True)
 
     monkeypatch.setattr(tts, "synthesize", synthesize)
     monkeypatch.setattr(audio, "play", play)
 
-    assert pipeline.run() == "First sentence.\n\nSecond sentence."
+    assert pipeline.run() == transcript
+    assert pipeline.reader.snapshot().last_error is None
 
     assert [text for text, _path in synthesized] == [
         "First sentence.",
-        "Second sentence.",
+        "Dr. Vale spoke.",
+        "Third sentence!",
+        "Fourth sentence.",
     ]
-    assert synthesized[0][1] != synthesized[1][1]
-    assert played == [synthesized[0][1], synthesized[1][1]]
+    assert len({path for _, path in synthesized}) == 4
+    assert played == [path for _, path in synthesized]
 
 
 def test_direct_audio_tts_is_not_prefetched(monkeypatch, tmp_path) -> None:
@@ -237,13 +239,22 @@ def test_pause_invalidates_pending_prefetch(tmp_path) -> None:
         cancel_event=threading.Event(),
         done_event=threading.Event(),
     )
-    pipeline._prefetched = record
+    pipeline._prefetched[record.utterance.token] = record
     record.path.write_bytes(b"finished speech")
     record.done_event.set()
+    in_flight = _PrefetchedSpeech(
+        utterance=ReaderUtterance(0, 2, "Later sentence."),
+        backend_name="piper",
+        path=tmp_path / "in-flight.wav",
+        cancel_event=threading.Event(),
+        done_event=threading.Event(),
+    )
+    pipeline._prefetched[in_flight.utterance.token] = in_flight
 
     assert pipeline.reader.pause_reading()
     assert record.cancel_event.is_set()
-    assert pipeline._prefetched is None
+    assert in_flight.cancel_event.is_set()
+    assert not pipeline._prefetched
     assert not record.path.exists()
 
 
@@ -261,11 +272,11 @@ def test_navigation_invalidates_pending_prefetch(tmp_path) -> None:
         cancel_event=threading.Event(),
         done_event=threading.Event(),
     )
-    pipeline._prefetched = record
+    pipeline._prefetched[record.utterance.token] = record
 
     assert pipeline.reader.jump_to_line(1) == 1
     assert record.cancel_event.is_set()
-    assert pipeline._prefetched is None
+    assert not pipeline._prefetched
     pipeline.reader.close()
 
 

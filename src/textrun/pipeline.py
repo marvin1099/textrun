@@ -16,7 +16,7 @@ from textrun.adapters import crop_to_region, stop_active_speech
 from textrun.backends import audio, ocr, screenshot, scroll, tts
 from textrun.config import Config
 from textrun.diff import images_differ
-from textrun.reader import ReaderSession, ReaderUtterance
+from textrun.reader import ReaderSession, ReaderUtterance, UtteranceToken
 from textrun.runner import BackendResult
 from textrun.stitcher import LiveStitcher, stitch_text
 
@@ -65,8 +65,10 @@ class Pipeline:
         self._screenshot_path = str(output_dir / "screenshot.png")
         self._run_dir: Path | None = None
         self._prefetch_lock = threading.Lock()
-        self._prefetched: _PrefetchedSpeech | None = None
+        self._prefetched: dict[UtteranceToken, _PrefetchedSpeech] = {}
         self._prefetch_workers: set[threading.Thread] = set()
+        depth = config.get_section("tts").get("prefetch_depth", 3)
+        self._prefetch_depth = max(0, min(depth, 8)) if type(depth) is int else 3
         self._capture_worker: threading.Thread | None = None
         self.reader = ReaderSession(
             self._speak_line,
@@ -252,7 +254,7 @@ class Pipeline:
             attempt = producer_attempts[0]
             logger.info("Capture loop finished after %d attempts", attempt)
             if frames:
-                final_text = stitch_text(frames)
+                final_text = live_stitcher.final_text() if live_reading else stitch_text(frames)
                 stitched_file = output_dir / "stitched.txt"
                 stitched_file.write_text(final_text, encoding="utf-8")
                 logger.info(
@@ -263,9 +265,6 @@ class Pipeline:
                     stitched_file,
                 )
                 logger.debug("Final text:\n%s", final_text)
-                tail = live_stitcher.flush_tail()
-                if tail:
-                    self.reader.append_text(tail)
             else:
                 logger.warning("No text frames collected")
 
@@ -416,14 +415,17 @@ class Pipeline:
             self._remove_audio_file(prepared_path)
             return False
         if tts_result.direct_audio:
+            self._cancel_prefetch()
             self._remove_audio_file(prepared_path)
             return True
 
         audio_path = tts_result.output or str(prepared_path or self._tts_path)
         lookahead_done = threading.Event()
         lookahead: threading.Thread | None = None
-        if tts_result.backend_name and self._prefetchable_backend(
-            tts_result.backend_name
+        if (
+            self._prefetch_depth
+            and tts_result.backend_name
+            and self._prefetchable_backend(tts_result.backend_name)
         ):
             lookahead = threading.Thread(
                 target=self._prefetch_lookahead,
@@ -476,12 +478,12 @@ class Pipeline:
 
     def _prefetch_lookahead(
         self,
-        current_token: tuple[int, int] | None,
+        current_token: UtteranceToken | None,
         backend_name: str,
         cancel_event: threading.Event,
         done_event: threading.Event,
     ) -> None:
-        """Prepare the next utterance as soon as it is available during playback."""
+        """Fill the bounded queue in reading order, one synthesis at a time."""
         if current_token is None:
             return
         while not done_event.is_set():
@@ -490,21 +492,36 @@ class Pipeline:
                 or self.reader.active_utterance_token() != current_token
             ):
                 return
-            utterance = self.reader.lookahead_utterance()
-            if utterance is not None:
-                self._start_prefetch(utterance, backend_name)
-                return
+            with self._prefetch_lock:
+                pending = self.reader.lookahead_utterances(
+                    current_token, self._prefetch_depth
+                )
+                if (
+                    done_event.is_set()
+                    or self.reader.active_utterance_token() != current_token
+                ):
+                    return
+                wanted = {utterance.token: utterance for utterance in pending}
+                for token, record in list(self._prefetched.items()):
+                    if (
+                        wanted.get(token) != record.utterance
+                        or record.backend_name != backend_name
+                    ):
+                        del self._prefetched[token]
+                        self._discard_prefetch_locked(record)
+                if not self._prefetch_workers:
+                    for utterance in pending:
+                        if utterance.token not in self._prefetched:
+                            self._start_prefetch_locked(utterance, backend_name)
+                            break
+                if len(pending) == self._prefetch_depth and not self._prefetch_workers:
+                    return
             done_event.wait(0.05)
 
-    def _start_prefetch(
+    def _start_prefetch_locked(
         self, utterance: ReaderUtterance, backend_name: str
     ) -> None:
-        """Start a unique, cancellable file synthesis for one pending utterance."""
-        if not self._prefetchable_backend(backend_name):
-            return
-        if not self.reader.is_utterance_pending(utterance):
-            return
-
+        """Register and start the next file synthesis under the queue lock."""
         output_dir = self._run_dir or Path(self._tts_path).parent
         prefetch_dir = output_dir / "tts-prefetch"
         prefetch_dir.mkdir(parents=True, exist_ok=True)
@@ -517,40 +534,20 @@ class Pipeline:
             done_event=threading.Event(),
         )
 
-        with self._prefetch_lock:
-            previous = self._prefetched
-            if (
-                previous is not None
-                and previous.utterance == utterance
-                and not previous.cancel_event.is_set()
-            ):
-                return
-            if previous is not None:
-                self._discard_prefetch_locked(previous)
-            self._prefetched = record
-
-        # A navigation can race with registration. Revalidate after publishing
-        # the record so either this check or the interruption hook cancels it.
-        if not self.reader.is_utterance_pending(utterance):
-            self._cancel_prefetch(record)
-            return
-
         worker = threading.Thread(
             target=self._run_prefetch,
             args=(record,),
             name="textrun-tts-prefetch-job",
             daemon=True,
         )
-        with self._prefetch_lock:
-            if record.cancel_event.is_set():
-                return
-            self._prefetch_workers.add(worker)
-            try:
-                worker.start()
-            except Exception:
-                self._prefetch_workers.remove(worker)
-                self._prefetched = None
-                raise
+        self._prefetched[utterance.token] = record
+        self._prefetch_workers.add(worker)
+        try:
+            worker.start()
+        except RuntimeError as exc:
+            self._prefetch_workers.remove(worker)
+            del self._prefetched[utterance.token]
+            logger.warning("Could not start TTS prefetch: %s", exc)
 
     def _run_prefetch(self, record: _PrefetchedSpeech) -> None:
         """Run one configured file backend without touching the live TTS chain."""
@@ -596,23 +593,26 @@ class Pipeline:
 
     def _take_prefetched(
         self,
-        current_token: tuple[int, int] | None,
+        current_token: UtteranceToken | None,
         text: str,
         cancel_event: threading.Event,
     ) -> tuple[BackendResult, Path] | None:
         """Wait for and take only the result matching the active reader cursor."""
-        with self._prefetch_lock:
-            record = self._prefetched
-        if record is None:
+        if current_token is None:
             return None
-        expected = (record.utterance.generation, record.utterance.start_index)
-        if current_token != expected or record.utterance.text != text:
-            self._cancel_prefetch(record)
+        with self._prefetch_lock:
+            for token in list(self._prefetched):
+                if token < current_token:
+                    self._discard_prefetch_locked(self._prefetched.pop(token))
+            record = self._prefetched.get(current_token)
+            if record is not None and record.utterance.text != text:
+                self._discard_prefetch_locked(self._prefetched.pop(current_token))
+                return None
+        if record is None:
             return None
 
         while not record.done_event.wait(0.05):
             if cancel_event.is_set():
-                self._cancel_prefetch(record)
                 return None
 
         still_current = (
@@ -620,12 +620,12 @@ class Pipeline:
             and self.reader.active_utterance_token() == current_token
         )
         with self._prefetch_lock:
-            if self._prefetched is not record or not still_current:
-                if self._prefetched is record:
-                    self._prefetched = None
+            if self._prefetched.get(current_token) is not record:
+                return None
+            del self._prefetched[current_token]
+            if not still_current:
                 self._discard_prefetch_locked(record)
                 return None
-            self._prefetched = None
 
         result = record.result
         if (
@@ -644,14 +644,12 @@ class Pipeline:
         )
         return result, record.path
 
-    def _cancel_prefetch(self, record: _PrefetchedSpeech | None = None) -> None:
-        """Invalidate a pending result; its worker removes any partial file."""
+    def _cancel_prefetch(self) -> None:
+        """Invalidate all queued speech, including any running synthesis."""
         with self._prefetch_lock:
-            current = self._prefetched
-            if current is None or (record is not None and current is not record):
-                return
-            self._prefetched = None
-            self._discard_prefetch_locked(current)
+            for record in self._prefetched.values():
+                self._discard_prefetch_locked(record)
+            self._prefetched.clear()
 
     def _discard_prefetch_locked(self, record: _PrefetchedSpeech) -> None:
         record.cancel_event.set()

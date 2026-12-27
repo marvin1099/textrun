@@ -116,6 +116,8 @@ env = {}
 # ── OCR ──────────────────────────────────────────────────────
 [global.ocr]
 chain = ["tesseract", "rapidocr"]
+# Use Tesseract word coordinates to infer paragraph and section gaps.
+layout = true
 
 [global.ocr.backends.tesseract]
 type = "library"
@@ -143,6 +145,8 @@ chain = ["speechd", "pyttsx3", "piper-stream", "piper", "espeak-ng"]
 # Set live_queue_chunks=false to wait until capture finishes.
 live = true
 live_queue_chunks = true
+# Number of upcoming utterances to prepare for file-based TTS (0 disables it).
+prefetch_depth = 3
 
 [global.tts.backends.speechd]
 type = "adapter"
