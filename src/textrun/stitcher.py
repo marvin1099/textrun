@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from difflib import SequenceMatcher
+from difflib import Match, SequenceMatcher
 
 logger = logging.getLogger(__name__)
 
@@ -138,21 +138,50 @@ def find_frame_offset(
     if not prev or not cur:
         return None
 
-    matcher = SequenceMatcher(None, _normalized(prev), _normalized(cur), autojunk=False)
-    best: tuple[int, int, int] | None = None  # (a, b, size)
-    for m in matcher.get_matching_blocks():
-        if m.size == 0:
-            continue
-        if best is None or m.size > best[2] or (m.size == best[2] and m.a > best[0]):
-            best = (m.a, m.b, m.size)
-
-    if best is None:
-        return None
-    a, b, size = best
     min_size = max(min_abs, round(min(len(prev), len(cur)) * min_fraction))
-    if size < min_size:
+    return _best_offset(_matching_blocks(prev, cur), min_size)
+
+
+def _matching_blocks(prev: list[str], cur: list[str]) -> list[Match]:
+    matcher = SequenceMatcher(None, _normalized(prev), _normalized(cur), autojunk=False)
+    return [match for match in matcher.get_matching_blocks() if match.size]
+
+
+def _best_offset(matches: list[Match], min_size: int) -> int | None:
+    if not matches:
         return None
-    return a - b
+    best = max(matches, key=lambda match: (match.size, match.a))
+    if best.size < min_size:
+        return None
+    return best.a - best.b
+
+
+def _gapped_overlap(
+    prev: list[str], cur: list[str], matches: list[Match], edge_lines: int
+) -> bool:
+    """Distinguish a changed row count inside the overlap from a stray match."""
+    if len({match.a - match.b for match in matches}) < 2:
+        return False
+    first, last = matches[0], matches[-1]
+    old_tail = len(prev) - last.a - last.size
+    new_tail = len(cur) - last.b - last.size
+    # A true scroll overlap reaches the old bottom and the new top. Require
+    # several distinct anchors so repeated headings alone can't justify a cut.
+    edge_slack = edge_lines + 2
+    anchors = {
+        _normalize(row)
+        for match in matches
+        for row in prev[match.a : match.a + match.size]
+        if row.strip()
+    }
+    return (
+        first.a >= first.b
+        and first.b <= edge_slack
+        and old_tail <= edge_slack
+        and new_tail >= old_tail
+        and len(anchors) >= 3
+        and any(match.size >= 2 for match in matches)
+    )
 
 
 def stitch_frames(
@@ -161,64 +190,15 @@ def stitch_frames(
     *,
     confirmed_rows: list[str] | None = None,
 ) -> list[str]:
-    """Align all frames on a shared document timeline and merge them.
-
-    Each frame's start position is computed by chaining pairwise offsets
-    between consecutive frames. This handles deep overlaps where a new
-    frame reaches back into content that was already deduplicated away
-    from the accumulated tail (common with small scroll steps).
-
-    The top/bottom ``edge_lines`` of each frame are often cut off mid-line
-    and OCR to garbage. They are treated as weak evidence: interior lines
-    fill document slots first, and edge lines only fill slots no frame saw
-    cleanly (e.g. the true start/end of the document).
-    Confirmed rows from live reading take priority, keeping its cursor stable.
-    """
-    if not frames:
-        return []
-
-    frames = [_attach_blank_rows(frame) for frame in frames]
-    positions: list[int] = [0]
-    for i in range(1, len(frames)):
-        offset = find_frame_offset(frames[i - 1], frames[i])
-        if offset is not None and 0 <= offset <= len(frames[i - 1]):
-            logger.info(
-                "Frames %d->%d: offset %d (%d new lines)",
-                i,
-                i + 1,
-                offset,
-                len(frames[i]) - len(frames[i - 1]) + offset,
-            )
-            positions.append(positions[i - 1] + offset)
-        else:
-            logger.info("Frames %d->%d: no overlap, appending", i, i + 1)
-            positions.append(positions[i - 1] + len(frames[i - 1]))
-
-    total = max(positions[i] + len(frames[i]) for i in range(len(frames)))
-    doc: list[str | None] = [None] * total
-
-    def is_strong(frame: list[str], k: int) -> bool:
-        if len(frame) <= edge_lines * 2:
-            return False
-        return edge_lines <= k < len(frame) - edge_lines
-
-    # Fill slots from interior (strong) lines first, then edge (weak) lines,
-    # so cut-off text never displaces a cleanly captured version.
-    for strong_pass in (True, False):
-        for i, frame in enumerate(frames):
-            for k, line in enumerate(frame):
-                if is_strong(frame, k) != strong_pass:
-                    continue
-                idx = positions[i] + k
-                existing = doc[idx]
-                if existing is None or (not existing.strip() and line.strip()):
-                    doc[idx] = line
-                else:
-                    doc[idx] = _merge_spacing(existing, line)
-
+    """Merge captured rows, favoring rows away from the screenshot edges."""
+    stitcher = LiveStitcher(edge_lines=edge_lines)
+    for frame in frames:
+        if frame:
+            stitcher._merge_frame(_attach_blank_rows(frame))
+    doc = stitcher.doc
     if confirmed_rows:
         doc[: len(confirmed_rows)] = confirmed_rows
-    return [row for line in doc for row in (line or "").split("\n")]
+    return [row for line in doc for row in line.split("\n")]
 
 
 def stitch_text(frames: list[str]) -> str:
@@ -246,79 +226,104 @@ class LiveStitcher:
     def __init__(self, edge_lines: int = 2, holdback: int = 2):
         self.edge_lines = edge_lines
         self.holdback = holdback
-        self.frames: list[list[str]] = []
-        self.positions: list[int] = [0]
         self.fed = 0
-        self.doc: list[str | None] = []
-
-    def _is_strong(self, frame_index: int, k: int, n: int) -> bool:
-        # Bottom edge always unsure; top edge unsure except on frame 0
-        return k < n - self.edge_lines and (frame_index == 0 or k >= self.edge_lines)
+        self.doc: list[str] = []
+        self._strong: list[bool] = []
+        self._previous: list[str] = []
+        self._start = 0
 
     def add_frame(self, lines: list[str]) -> str:
         """Add a captured frame, return newly confirmed text ('' if none)."""
         if not lines:
             return ""
-        lines = _attach_blank_rows(lines)
-        if self.frames:
-            offset = find_frame_offset(self.frames[-1], lines)
-            if offset is not None and 0 <= offset <= len(self.frames[-1]):
-                self.positions.append(self.positions[-1] + offset)
-            else:
-                logger.info("Live: no overlap, appending frame")
-                self.positions.append(self.positions[-1] + len(self.frames[-1]))
-        self.frames.append(lines)
-
-        total = max(self.positions[i] + len(f) for i, f in enumerate(self.frames))
-        doc: list[str | None] = [None] * total
-        strong = [False] * total
-
-        def fill(frame_index: int, want_strong: bool) -> None:
-            frame = self.frames[frame_index]
-            for k, line in enumerate(frame):
-                if self._is_strong(frame_index, k, len(frame)) != want_strong:
-                    continue
-                idx = self.positions[frame_index] + k
-                existing = doc[idx]
-                if existing is None or (
-                    want_strong and line.strip() and not existing.strip()
-                ):
-                    doc[idx] = line
-                    if want_strong:
-                        strong[idx] = True
-                else:
-                    doc[idx] = _merge_spacing(existing, line)
-
-        for i in range(len(self.frames)):
-            fill(i, True)
-        for i in range(len(self.frames)):
-            fill(i, False)
-
-        # A later frame may improve the tail, but must not shift reader rows
-        # that have already been published (including their section spacing).
-        doc[: self.fed] = self.doc[: self.fed]
-        self.doc = doc
+        self._merge_frame(_attach_blank_rows(lines))
 
         # Only hand out up to the last strongly-captured line, minus holdback
-        safe_end = len(doc) - self.holdback
-        while safe_end > 0 and not strong[safe_end - 1]:
+        safe_end = len(self.doc) - self.holdback
+        while safe_end > self.fed and not self._strong[safe_end - 1]:
             safe_end -= 1
-        safe_end = max(safe_end, self.fed)
-
-        delta_lines = [
-            line if line is not None else "" for line in doc[self.fed : safe_end]
-        ]
-        self.fed = safe_end
+        delta_lines = self.doc[self.fed : safe_end]
+        self.fed = max(self.fed, safe_end)
         if not delta_lines:
             return ""
         return "\n".join(delta_lines) + "\n"
 
+    def _merge_frame(self, lines: list[str]) -> None:
+        previous = self._previous
+        start = len(self.doc)
+        first_row = 0
+        if previous:
+            matches = _matching_blocks(previous, lines)
+            if (
+                self._start + len(previous) >= len(self.doc)
+                and _gapped_overlap(previous, lines, matches, self.edge_lines)
+            ):
+                start, first_row = self._switch_at_anchor(lines, matches)
+            else:
+                minimum = max(3, round(min(len(previous), len(lines)) * 0.1))
+                offset = _best_offset(matches, minimum)
+                if offset is not None and 0 <= offset <= len(previous):
+                    start = self._start + offset
+
+        for row in range(first_row, len(lines)):
+            index = start + row
+            if index < self.fed:
+                continue
+            text = lines[row]
+            strong = row < len(lines) - self.edge_lines and (
+                not previous or row >= self.edge_lines
+            )
+            if index == len(self.doc):
+                self.doc.append(text)
+                self._strong.append(strong)
+            elif (strong and not self._strong[index]) or not self.doc[index].strip():
+                self.doc[index] = _merge_spacing(text, self.doc[index])
+                self._strong[index] = strong
+            else:
+                self.doc[index] = _merge_spacing(self.doc[index], text)
+        self._previous = lines
+        self._start = start
+
+    def _switch_at_anchor(self, lines: list[str], matches: list[Match]) -> tuple[int, int]:
+        """Switch frames at a matching row when their overlap has unequal lengths."""
+        keep_until = self.fed
+        for left, right in zip(matches, matches[1:]):
+            old_end, new_end = left.a + left.size, left.b + left.size
+            if old_end == right.a or new_end != right.b:
+                continue
+            # The new frame may have omitted text outright. Retain the old
+            # span unless those rows were folded into nearby recognized text.
+            nearby = " ".join(_normalized(lines[max(0, new_end - 2) : new_end + 2]))
+            if any(
+                row and row not in nearby
+                for row in _normalized(self._previous[old_end : right.a])
+            ):
+                keep_until = max(keep_until, self._start + right.a)
+
+        anchors = [
+            (self._start + match.a + i, match.b + i)
+            for match in matches
+            for i in range(match.size)
+        ]
+        old, new = next(
+            (
+                (old, new)
+                for old, new in anchors
+                if old + 1 >= keep_until and new + 1 >= self.edge_lines
+            ),
+            anchors[-1],
+        )
+        # Already-spoken rows are immutable. If the last anchor is in that
+        # prefix, resume at the first unpublished row using its local offset.
+        cut = max(old + 1, self.fed)
+        del self.doc[cut:]
+        del self._strong[cut:]
+        start = old - new
+        return start, cut - start
+
     def final_text(self) -> str:
         """Stitch the remaining rows without changing the published prefix."""
-        confirmed = [row or "" for row in self.doc[: self.fed]]
-        return "\n".join(
-            stitch_frames(self.frames, self.edge_lines, confirmed_rows=confirmed)
-        )
+        return "\n".join(self.doc)
 
     @property
     def fed_chars(self) -> int:
@@ -330,9 +335,8 @@ class LiveStitcher:
         Called when capture ends: edges and holdback no longer need
         protection because no further frame will correct them.
         """
-        doc = getattr(self, "doc", None) or []
-        delta_lines = [line if line is not None else "" for line in doc[self.fed :]]
-        self.fed = len(doc)
+        delta_lines = self.doc[self.fed :]
+        self.fed = len(self.doc)
         if not any(line.strip() for line in delta_lines):
             return ""
         return "\n".join(delta_lines) + "\n"

@@ -29,6 +29,43 @@ def test_section_break_does_not_shift_overlapping_visual_rows():
     assert stitcher.final_text().splitlines() == expected
 
 
+def test_readme_scroll_stitches_rows_split_differently_in_each_frame():
+    first = [
+        "configured audio player and the whole utterance is cancellable.",
+        "YIS",
+        "Profiles inherit from",
+        "Built-in profiles",
+        "global by default. Override only what differs.",
+        "Profile Description",
+        "global Base defaults for all settings",
+        "wayland dotool scroll, grim screenshots",
+    ]
+    second = [
+        *first[:2],
+        "Profiles inherit from global by default. Override only what differs.",
+        first[3],
+        *first[5:],
+        "firefox Larger scroll amount, slower delay",
+    ]
+    assert stitch_frames([first, second]) == second
+
+    live = LiveStitcher()
+    prefix = live.add_frame(first) + live.add_frame(second)
+    assert live.final_text().startswith(prefix)
+    assert live.final_text().splitlines().count("Profile Description") == 1
+
+
+def test_gapped_overlap_retains_a_row_only_the_older_frame_recognized():
+    older = [
+        "Introduction", "First anchor", "Second anchor", "Unique text",
+        "Third anchor", "Fourth anchor",
+    ]
+    newer = [
+        "First anchor", "Second anchor", "Third anchor", "Fourth anchor", "New section",
+    ]
+    assert stitch_frames([older, newer]) == older + ["New section"]
+
+
 class TestFindOverlap:
     def test_perfect_overlap(self):
         a = ["line1", "line2", "line3"]

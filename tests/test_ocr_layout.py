@@ -45,4 +45,7 @@ def test_ocr_uses_tesseract_spacing_with_existing_configuration(monkeypatch):
     assert extract_text({**config, "layout": False}, context).output == (
         "First row\nWrapped row\nHeading"
     )
-    assert calls == [{"image": "shot.png", "lang": "eng"}]
+    assert len(calls) == 1
+    assert calls[0]["image"] == "shot.png"
+    assert calls[0]["lang"] == "eng"
+    assert calls[0]["config"] == ""

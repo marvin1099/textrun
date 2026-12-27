@@ -1,0 +1,16 @@
+Last resort: pip
+
+pip install --user "textrun[wayland]" (1]
+pip install --user "textrun[x11]"
+pip install --user "textrun[mac-win]"
+
+Make sure ~/.local/bin isinyour PATH .
+
+Usage
+
+# Basic usage (global profile) (1]
+textrun
+
+# Use a specific profile
+textrun -p wayland
+textrun -p firefox

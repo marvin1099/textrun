@@ -1,0 +1,18 @@
+# List available profiles
+textrun --list-profiles
+
+# Launch the GUI
+textrun --gui
+textrun -p wayland --gui
+
+# Daemon-like: wait for global shortcuts only, no window
+textrun --shortcuts
+
+# Verbose logging
+textrun -v -p wayland
+
+Desktop entry
+
+textrun --install-desktop installs a menu entry, so textrun can also be used
+from the app launcher without a terminal: launching it opens the GUI, and a
+secondary "Shortcuts daemon" action starts --shortcuts .
