@@ -7,6 +7,7 @@ import queue
 import shutil
 import tempfile
 import threading
+import uuid
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +16,8 @@ from textrun.adapters import crop_to_region, stop_active_speech
 from textrun.backends import audio, ocr, screenshot, scroll, tts
 from textrun.config import Config
 from textrun.diff import images_differ
-from textrun.reader import ReaderSession
+from textrun.reader import ReaderSession, ReaderUtterance
+from textrun.runner import BackendResult
 from textrun.stitcher import LiveStitcher, stitch_text
 
 logger = logging.getLogger(__name__)
@@ -28,6 +30,19 @@ class _CapturedFrame:
     attempt: int
     image_path: str
     context: dict
+
+
+@dataclass
+class _PrefetchedSpeech:
+    """One file-based TTS result being prepared for the next utterance."""
+
+    utterance: ReaderUtterance
+    backend_name: str
+    path: Path
+    cancel_event: threading.Event
+    done_event: threading.Event
+    result: BackendResult | None = None
+    thread: threading.Thread | None = None
 
 
 class Pipeline:
@@ -50,9 +65,11 @@ class Pipeline:
         self._tts_path = str(output_dir / "tts_output.wav")
         self._screenshot_path = str(output_dir / "screenshot.png")
         self._run_dir: Path | None = None
+        self._prefetch_lock = threading.Lock()
+        self._prefetched: _PrefetchedSpeech | None = None
         self.reader = ReaderSession(
             self._speak_line,
-            interrupt_speech=stop_active_speech,
+            interrupt_speech=self._interrupt_speech,
         )
 
     def stop_capture(self) -> bool:
@@ -348,28 +365,257 @@ class Pipeline:
             "text": text,
             "cancel_event": cancel_event,
         }
-        tts_result = tts.synthesize(
-            self.config.get_section("tts"),
-            context,
-            skip=self._failed["tts"],
-        )
+        current_token = self.reader.active_utterance_token()
+        prepared = self._take_prefetched(current_token, text, cancel_event)
+        if prepared is None:
+            if cancel_event.is_set():
+                return False
+            tts_result = tts.synthesize(
+                self.config.get_section("tts"),
+                context,
+                skip=self._failed["tts"],
+            )
+            prepared_path = None
+        else:
+            tts_result, prepared_path = prepared
+
         if cancel_event.is_set() or tts_result.cancelled:
+            self._remove_audio_file(prepared_path)
             return False
         if not tts_result.success:
             logger.error("TTS failed for utterance: %s", tts_result.error)
+            self._remove_audio_file(prepared_path)
             return False
         if tts_result.direct_audio:
+            self._remove_audio_file(prepared_path)
             return True
 
-        audio_path = tts_result.output or self._tts_path
-        audio_result = audio.play(
-            self.config.get_section("audio"),
-            {**context, "audio_path": audio_path},
-            skip=self._failed["audio"],
-        )
-        if cancel_event.is_set() or audio_result.cancelled:
+        audio_path = tts_result.output or str(prepared_path or self._tts_path)
+        lookahead_done = threading.Event()
+        lookahead: threading.Thread | None = None
+        if tts_result.backend_name and self._prefetchable_backend(
+            tts_result.backend_name
+        ):
+            lookahead = threading.Thread(
+                target=self._prefetch_lookahead,
+                args=(
+                    current_token,
+                    tts_result.backend_name,
+                    cancel_event,
+                    lookahead_done,
+                ),
+                name="textrun-tts-prefetch",
+                daemon=True,
+            )
+            lookahead.start()
+
+        try:
+            audio_result = audio.play(
+                self.config.get_section("audio"),
+                {**context, "audio_path": audio_path},
+                skip=self._failed["audio"],
+            )
+            if cancel_event.is_set() or audio_result.cancelled:
+                return False
+            if not audio_result.success:
+                logger.error("Audio playback failed: %s", audio_result.error)
+                return False
+            return True
+        finally:
+            lookahead_done.set()
+            if lookahead is not None and lookahead is not threading.current_thread():
+                lookahead.join(timeout=0.2)
+            self._remove_audio_file(prepared_path)
+
+    def _interrupt_speech(self) -> None:
+        """Cancel speculative synthesis and interrupt the active audio."""
+        self._cancel_prefetch()
+        stop_active_speech()
+
+    def _prefetchable_backend(self, backend_name: str) -> bool:
+        """Only pre-synthesize backends that produce a file without playing it."""
+        backend = self.config.get_section("tts").get("backends", {}).get(backend_name)
+        if not backend or backend.get("type") == "stream" or backend.get("direct_audio"):
             return False
-        if not audio_result.success:
-            logger.error("Audio playback failed: %s", audio_result.error)
+        if (
+            backend.get("type") == "adapter"
+            and backend.get("adapter", "textrun.adapters") == "textrun.adapters"
+            and backend.get("function") in {"speechd_say", "pyttsx3_say"}
+        ):
             return False
         return True
+
+    def _prefetch_lookahead(
+        self,
+        current_token: tuple[int, int] | None,
+        backend_name: str,
+        cancel_event: threading.Event,
+        done_event: threading.Event,
+    ) -> None:
+        """Prepare the next utterance as soon as it is available during playback."""
+        if current_token is None:
+            return
+        while not done_event.wait(0.05):
+            if (
+                cancel_event.is_set()
+                or self.reader.active_utterance_token() != current_token
+            ):
+                return
+            utterance = self.reader.lookahead_utterance()
+            if utterance is not None:
+                self._start_prefetch(utterance, backend_name)
+                return
+
+    def _start_prefetch(
+        self, utterance: ReaderUtterance, backend_name: str
+    ) -> None:
+        """Start a unique, cancellable file synthesis for one pending utterance."""
+        if not self._prefetchable_backend(backend_name):
+            return
+        if not self.reader.is_utterance_pending(utterance):
+            return
+
+        output_dir = self._run_dir or Path(self._tts_path).parent
+        prefetch_dir = output_dir / "tts-prefetch"
+        prefetch_dir.mkdir(parents=True, exist_ok=True)
+        path = prefetch_dir / f"utterance-{uuid.uuid4().hex}.wav"
+        record = _PrefetchedSpeech(
+            utterance=utterance,
+            backend_name=backend_name,
+            path=path,
+            cancel_event=threading.Event(),
+            done_event=threading.Event(),
+        )
+
+        with self._prefetch_lock:
+            previous = self._prefetched
+            if (
+                previous is not None
+                and previous.utterance == utterance
+                and not previous.cancel_event.is_set()
+            ):
+                return
+            self._prefetched = record
+        if previous is not None:
+            previous.cancel_event.set()
+
+        # A navigation can race with registration. Revalidate after publishing
+        # the record so either this check or the interruption hook cancels it.
+        if not self.reader.is_utterance_pending(utterance):
+            self._cancel_prefetch(record)
+            return
+
+        record.thread = threading.Thread(
+            target=self._run_prefetch,
+            args=(record,),
+            name="textrun-tts-prefetch-job",
+            daemon=True,
+        )
+        record.thread.start()
+
+    def _run_prefetch(self, record: _PrefetchedSpeech) -> None:
+        """Run one configured file backend without touching the live TTS chain."""
+        try:
+            if record.cancel_event.is_set():
+                return
+            tts_config = self.config.get_section("tts")
+            backend = tts_config["backends"][record.backend_name]
+            config = {
+                **tts_config,
+                "chain": [record.backend_name],
+                "backends": {record.backend_name: deepcopy(backend)},
+            }
+            context = {
+                **self.ctx,
+                "output_path": str(record.path),
+                "tts_output_path": str(record.path),
+                "text": record.utterance.text,
+                "cancel_event": record.cancel_event,
+            }
+            result = tts.synthesize(config, context, skip=set())
+            record.result = result
+            if (
+                record.cancel_event.is_set()
+                or not result.success
+                or result.cancelled
+                or result.direct_audio
+            ):
+                self._remove_audio_file(record.path)
+        except Exception as exc:
+            logger.warning("Could not pre-synthesize next utterance: %s", exc)
+            record.result = BackendResult(
+                success=False,
+                error=str(exc),
+                backend_name=record.backend_name,
+            )
+            self._remove_audio_file(record.path)
+        finally:
+            record.done_event.set()
+
+    def _take_prefetched(
+        self,
+        current_token: tuple[int, int] | None,
+        text: str,
+        cancel_event: threading.Event,
+    ) -> tuple[BackendResult, Path] | None:
+        """Wait for and take only the result matching the active reader cursor."""
+        with self._prefetch_lock:
+            record = self._prefetched
+        if record is None:
+            return None
+        expected = (record.utterance.generation, record.utterance.start_index)
+        if current_token != expected or record.utterance.text != text:
+            self._cancel_prefetch(record)
+            return None
+
+        while not record.done_event.wait(0.05):
+            if cancel_event.is_set():
+                self._cancel_prefetch(record)
+                return None
+
+        still_current = (
+            not cancel_event.is_set()
+            and self.reader.active_utterance_token() == current_token
+        )
+        with self._prefetch_lock:
+            if self._prefetched is not record or not still_current:
+                if self._prefetched is record:
+                    self._prefetched = None
+                record.cancel_event.set()
+                return None
+            self._prefetched = None
+
+        result = record.result
+        if (
+            result is None
+            or not result.success
+            or result.cancelled
+            or result.direct_audio
+            or not record.path.is_file()
+        ):
+            self._remove_audio_file(record.path)
+            return None
+        logger.debug(
+            "Using pre-synthesized utterance %d from %s",
+            record.utterance.start_index + 1,
+            record.backend_name,
+        )
+        return result, record.path
+
+    def _cancel_prefetch(self, record: _PrefetchedSpeech | None = None) -> None:
+        """Invalidate a pending result; its worker removes any partial file."""
+        with self._prefetch_lock:
+            current = self._prefetched
+            if current is None or (record is not None and current is not record):
+                return
+            self._prefetched = None
+            current.cancel_event.set()
+
+    @staticmethod
+    def _remove_audio_file(path: Path | None) -> None:
+        if path is None:
+            return
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.debug("Could not remove temporary TTS file %s: %s", path, exc)

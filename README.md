@@ -371,11 +371,17 @@ live = true             # read incrementally during capture
 live_queue_chunks = true  # see below
 ```
 
-- Confirmed OCR rows that continue a sentence are joined into one utterance,
-  avoiding an artificial stop at a visual line wrap. Navigation still uses
-  transcript row positions, and the reader highlights the active row range.
+- Confirmed OCR rows are joined through recognized sentence boundaries where
+  possible, avoiding an artificial stop at a known visual line wrap.
+  Navigation still uses transcript row positions, and the reader highlights
+  the active row range.
+- In live mode, buffered unfinished text is also read before capture ends once
+  at least two confirmed rows are available; it no longer waits for a sentence
+  terminator that may not appear in the captured text.
 - `piper-stream` streams each sentence utterance into playback, which can still
   be cancelled or skipped through the reader controls.
+- File-based TTS backends prepare the next utterance while the current audio
+  plays. Direct-audio and streaming backends are left on their normal path.
 - With `live_queue_chunks = false`, readback waits until capture finishes.
 
 The stitcher holds back the last two lines until later frames confirm

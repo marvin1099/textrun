@@ -60,8 +60,237 @@ def test_last_capture_attempt_does_not_scroll(monkeypatch, tmp_path) -> None:
     assert scroll_calls == []
 
 
-def test_stop_capture_finishes_readback_without_scrolling(
+def test_file_tts_prefetches_next_utterance_during_playback(
     monkeypatch, tmp_path
+) -> None:
+    from textrun.backends import audio, tts
+
+    scroll_calls: list[bool] = []
+    _install_capture_backends(
+        monkeypatch, "First sentence.\nSecond sentence.", scroll_calls
+    )
+    pipeline = Pipeline(
+        _config(
+            tmp_path,
+            tts_enabled=True,
+            tts={
+                "chain": ["piper"],
+                "backends": {"piper": {"type": "command"}},
+                "live": False,
+            },
+        )
+    )
+    synthesized: list[tuple[str, str]] = []
+    played: list[str] = []
+    second_synthesis_done = threading.Event()
+
+    def synthesize(_config, context, skip=None):
+        path = Path(context["tts_output_path"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(context["text"].encode())
+        synthesized.append((context["text"], str(path)))
+        if context["text"] == "Second sentence.":
+            second_synthesis_done.set()
+        return BackendResult(
+            success=True,
+            output=str(path),
+            backend_name="piper",
+        )
+
+    def play(_config, context, skip=None):
+        played.append(context["audio_path"])
+        if len(played) == 1:
+            assert second_synthesis_done.wait(timeout=2)
+        return BackendResult(success=True)
+
+    monkeypatch.setattr(tts, "synthesize", synthesize)
+    monkeypatch.setattr(audio, "play", play)
+
+    assert pipeline.run() == "First sentence.\nSecond sentence."
+
+    assert [text for text, _path in synthesized] == [
+        "First sentence.",
+        "Second sentence.",
+    ]
+    assert synthesized[0][1] != synthesized[1][1]
+    assert played == [synthesized[0][1], synthesized[1][1]]
+
+
+def test_direct_audio_tts_is_not_prefetched(monkeypatch, tmp_path) -> None:
+    from textrun.backends import tts
+
+    scroll_calls: list[bool] = []
+    _install_capture_backends(
+        monkeypatch, "First sentence.\nSecond sentence.", scroll_calls
+    )
+    pipeline = Pipeline(
+        _config(
+            tmp_path,
+            tts_enabled=True,
+            tts={
+                "chain": ["speechd"],
+                "backends": {
+                    "speechd": {
+                        "type": "adapter",
+                        "direct_audio": True,
+                    }
+                },
+                "live": False,
+            },
+        )
+    )
+    spoken: list[str] = []
+    monkeypatch.setattr(
+        tts,
+        "synthesize",
+        lambda _config, context, skip=None: (
+            spoken.append(context["text"])
+            or BackendResult(
+                success=True,
+                direct_audio=True,
+                backend_name="speechd",
+            )
+        ),
+    )
+
+    assert pipeline.run() == "First sentence.\nSecond sentence."
+    assert spoken == ["First sentence.", "Second sentence."]
+
+
+def test_live_pipeline_starts_readback_before_capture_finishes(
+    monkeypatch, tmp_path
+) -> None:
+    import textrun.pipeline as pipeline_module
+    from textrun.backends import ocr, screenshot, scroll, tts
+
+    pipeline = Pipeline(
+        _config(
+            tmp_path,
+            max_scroll_attempts=2,
+            tts_enabled=True,
+            tts={
+                "chain": ["speechd"],
+                "backends": {},
+                "live": True,
+                "live_queue_chunks": True,
+            },
+        )
+    )
+    speech_started = threading.Event()
+    capture_was_still_running: list[bool] = []
+    ocr_calls = 0
+
+    def capture(_config, context, skip=None):
+        Path(context["output_path"]).write_bytes(b"fake screenshot")
+        return BackendResult(success=True, output=context["output_path"])
+
+    def extract(_config, _context, skip=None):
+        nonlocal ocr_calls
+        ocr_calls += 1
+        text = (
+            "first confirmed row\nsecond confirmed row\n"
+            "third row\nfourth row"
+            if ocr_calls == 1
+            else "third row\nfourth row\nfifth row\nsixth row"
+        )
+        return BackendResult(success=True, output=text)
+
+    def scroll_frame(_config, _context, skip=None):
+        if not capture_was_still_running:
+            assert speech_started.wait(timeout=2)
+            capture_was_still_running.append(
+                not pipeline.reader.snapshot().capture_finished
+            )
+        return BackendResult(success=True)
+
+    monkeypatch.setattr(screenshot, "capture", capture)
+    monkeypatch.setattr(ocr, "extract_text", extract)
+    monkeypatch.setattr(scroll, "scroll", scroll_frame)
+    monkeypatch.setattr(pipeline_module, "images_differ", lambda *_args: True)
+    monkeypatch.setattr(
+        tts,
+        "synthesize",
+        lambda _config, context, skip=None: (
+            speech_started.set()
+            or BackendResult(
+                success=True,
+                direct_audio=True,
+                backend_name="speechd",
+            )
+        ),
+    )
+
+    pipeline.run()
+
+    assert capture_was_still_running == [True]
+
+
+def test_pause_invalidates_pending_prefetch(tmp_path) -> None:
+    from textrun.pipeline import _PrefetchedSpeech
+    from textrun.reader import ReaderUtterance
+
+    pipeline = Pipeline(_config(tmp_path))
+    record = _PrefetchedSpeech(
+        utterance=ReaderUtterance(0, 1, "Next sentence."),
+        backend_name="piper",
+        path=tmp_path / "prefetched.wav",
+        cancel_event=threading.Event(),
+        done_event=threading.Event(),
+    )
+    pipeline._prefetched = record
+
+    assert pipeline.reader.pause_reading()
+    assert record.cancel_event.is_set()
+    assert pipeline._prefetched is None
+
+
+def test_navigation_invalidates_pending_prefetch(tmp_path) -> None:
+    from textrun.pipeline import _PrefetchedSpeech
+    from textrun.reader import ReaderUtterance
+
+    pipeline = Pipeline(_config(tmp_path))
+    pipeline.reader.start(live=False)
+    pipeline.reader.append_text("First sentence.\nNext sentence.")
+    record = _PrefetchedSpeech(
+        utterance=ReaderUtterance(0, 1, "Next sentence."),
+        backend_name="piper",
+        path=tmp_path / "prefetched.wav",
+        cancel_event=threading.Event(),
+        done_event=threading.Event(),
+    )
+    pipeline._prefetched = record
+
+    assert pipeline.reader.jump_to_line(1) == 1
+    assert record.cancel_event.is_set()
+    assert pipeline._prefetched is None
+    pipeline.reader.close()
+
+
+def test_prefetch_backend_filter_keeps_streaming_backends_untouched(tmp_path) -> None:
+    pipeline = Pipeline(
+        _config(
+            tmp_path,
+            tts={
+                "chain": ["speechd", "piper-stream", "piper"],
+                "backends": {
+                    "speechd": {
+                        "type": "adapter",
+                        "function": "speechd_say",
+                    },
+                    "piper-stream": {"type": "stream"},
+                    "piper": {"type": "command"},
+                },
+            },
+        )
+    )
+
+    assert not pipeline._prefetchable_backend("speechd")
+    assert not pipeline._prefetchable_backend("piper-stream")
+    assert pipeline._prefetchable_backend("piper")
+
+
+def test_stop_capture_finishes_readback_without_scrolling(
+monkeypatch, tmp_path
 ) -> None:
     scroll_calls: list[bool] = []
     spoken: list[str] = []

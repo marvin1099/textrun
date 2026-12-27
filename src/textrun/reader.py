@@ -28,6 +28,15 @@ class ReaderSnapshot:
     current_line_end: int | None = None
 
 
+@dataclass(frozen=True)
+class ReaderUtterance:
+    """A pending utterance and the reader generation it belongs to."""
+
+    generation: int
+    start_index: int
+    text: str
+
+
 class ReaderSession:
     """Coordinate captured lines, speech playback, and reader navigation.
 
@@ -353,6 +362,61 @@ class ReaderSession:
                     return False
                 self._condition.wait(remaining)
 
+    def active_utterance_token(self) -> tuple[int, int] | None:
+        """Return the active utterance identity, if it has not been cancelled."""
+        with self._condition:
+            if (
+                self._active_index is None
+                or self._active_cancel is None
+                or self._active_cancel.is_set()
+            ):
+                return None
+            return self._generation, self._active_index
+
+    def lookahead_utterance(self) -> ReaderUtterance | None:
+        """Return the next complete-or-currently-buffered speech chunk."""
+        with self._condition:
+            if (
+                self._active_index is None
+                or self._active_end_index is None
+                or self._active_cancel is None
+                or self._active_cancel.is_set()
+                or not self._reading_enabled
+                or self._paused
+            ):
+                return None
+            start = self._active_end_index + 1
+            if start >= len(self._lines):
+                return None
+            chunk = self._speech_chunk_locked(start)
+            if chunk is None or not chunk[0].strip():
+                return None
+            return ReaderUtterance(self._generation, start, chunk[0])
+
+    def is_utterance_pending(self, utterance: ReaderUtterance) -> bool:
+        """Check that a prefetched utterance still matches the reader cursor."""
+        with self._condition:
+            if (
+                utterance.generation != self._generation
+                or not self._reading_enabled
+                or self._paused
+            ):
+                return False
+            if self._active_index is not None:
+                if (
+                    self._active_cancel is None
+                    or self._active_cancel.is_set()
+                    or self._active_end_index is None
+                ):
+                    return False
+                pending_index = self._active_end_index + 1
+            else:
+                pending_index = self._cursor
+            if pending_index != utterance.start_index:
+                return False
+            chunk = self._speech_chunk_locked(pending_index)
+            return chunk is not None and chunk[0] == utterance.text
+
     def close(self, timeout: float = 2.0) -> None:
         """Stop this session and release its worker."""
         self.stop_all()
@@ -368,7 +432,7 @@ class ReaderSession:
         return index + 1 if index >= 0 else None
 
     def _speech_chunk_locked(self, start: int) -> tuple[str, int] | None:
-        """Join visual rows that belong to one sentence before speaking them."""
+        """Join rows to a sentence boundary, or flush buffered live rows."""
         first = self._lines[start].strip()
         if not first:
             return "", start
@@ -386,7 +450,7 @@ class ReaderSession:
             if _sentence_ended(text):
                 return " ".join(parts), end
 
-        if self._capture_finished:
+        if self._capture_finished or (self._live and end > start):
             return " ".join(parts), end
         return None
 
@@ -413,13 +477,12 @@ class ReaderSession:
 
     def _cancel_active_locked(self) -> bool:
         """Set cancellation while locked and gate dispatch during interruption."""
-        if self._active_cancel is None:
-            return False
-        self._active_cancel.set()
-        if self._interrupt_speech is None:
-            return False
-        self._interruptions_pending += 1
-        return True
+        if self._active_cancel is not None:
+            self._active_cancel.set()
+        if self._interrupt_speech is not None:
+            self._interruptions_pending += 1
+            return True
+        return False
 
     def _interrupt(self, pending: bool = False) -> None:
         """Interrupt outside the condition lock, then unblock the worker."""

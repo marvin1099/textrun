@@ -58,6 +58,22 @@ def test_live_reader_joins_wrapped_sentence_rows_before_speaking() -> None:
         session.close()
 
 
+def test_live_reader_starts_with_buffered_rows_before_capture_finishes() -> None:
+    started: queue.Queue[str] = queue.Queue()
+    session = ReaderSession(_blocking_speaker(started))
+    session.start(live=True)
+    session.append_text("A sentence may continue\nacross confirmed OCR rows")
+
+    try:
+        assert _next_started(started) == (
+            "A sentence may continue across confirmed OCR rows"
+        )
+        assert not session.snapshot().capture_finished
+    finally:
+        session.stop_reading()
+        session.close()
+
+
 def test_skip_line_skips_pending_line_that_next_line_would_read() -> None:
     started: queue.Queue[str] = queue.Queue()
     session = ReaderSession(_blocking_speaker(started))
