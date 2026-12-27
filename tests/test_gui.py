@@ -265,6 +265,7 @@ class TestShortcutSettingsDialog:
         }
         edits = dialog.findChildren(qtwidgets.QKeySequenceEdit)
         assert {edit.objectName() for edit in edits} == expected_keys
+        assert dialog.shortcut_values() == dict.fromkeys(expected_keys, "")
 
         custom = dialog.findChild(
             qtwidgets.QKeySequenceEdit, "capture_shortcut_next_line"
@@ -275,12 +276,16 @@ class TestShortcutSettingsDialog:
         clear_button = dialog.findChild(
             qtwidgets.QPushButton, "capture_shortcut_stop_reading_clear"
         )
+        stop = dialog.findChild(
+            qtwidgets.QKeySequenceEdit, "capture_shortcut_stop_reading"
+        )
+        stop.setKeySequence(qtgui.QKeySequence("Ctrl+Alt+V"))
         custom.setKeySequence(qtgui.QKeySequence("Ctrl+Alt+Right"))
         pause.setKeySequence(qtgui.QKeySequence("Ctrl+Alt+P"))
         clear_button.click()
 
         values = dialog.shortcut_values()
-        assert values["capture_shortcut"] == "CTRL+ALT+X"
+        assert values["capture_shortcut"] == ""
         assert values["capture_shortcut_next_line"] == "CTRL+ALT+RIGHT"
         assert values["capture_shortcut_pause_reading"] == "CTRL+ALT+P"
         assert values["capture_shortcut_stop_reading"] == ""
@@ -294,7 +299,6 @@ class TestGlobalShortcutEditor:
 
         import pytest
 
-        qtcore = pytest.importorskip("PySide6.QtCore")
         qtwidgets = pytest.importorskip("PySide6.QtWidgets")
         qtgui = pytest.importorskip("PySide6.QtGui")
         monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
@@ -303,6 +307,7 @@ class TestGlobalShortcutEditor:
         import textrun.gui.shortcuts as shortcuts_module
         from textrun.config import Config
         from textrun.gui.main_window import MainWindow
+        from textrun.gui.shortcut_settings import SHORTCUT_ACTIONS
 
         registrations = []
         bridges = []
@@ -340,7 +345,16 @@ class TestGlobalShortcutEditor:
 
         monkeypatch.setattr(shortcuts_module, "GlobalShortcutBridge", FakeBridge)
         app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
-        window = MainWindow(Config({"global": {"tts_enabled": False}}))
+        unconfigured = MainWindow(Config({"global": {"tts_enabled": False}}))
+        assert registrations == []
+        unconfigured.close()
+
+        bindings = {
+            action.config_key: f"CTRL+ALT+{index}"
+            for index, action in enumerate(SHORTCUT_ACTIONS)
+        }
+        window = MainWindow(Config({"global": {"tts_enabled": False, **bindings}}))
+        window.show()
         reader_control_labels = {
             button.text() for button in window.findChildren(qtwidgets.QPushButton)
         }
@@ -426,16 +440,22 @@ class TestGlobalShortcutEditor:
         )
         assert edit_button is not None
 
-        def update_dialog():
-            dialog = app.activeModalWidget()
-            edit = dialog.findChild(
-                qtwidgets.QKeySequenceEdit, "capture_shortcut_previous_line"
-            )
-            edit.setKeySequence(qtgui.QKeySequence("Ctrl+Alt+L"))
-            dialog.accept()
-
-        qtcore.QTimer.singleShot(0, update_dialog)
         edit_button.click()
+        app.processEvents()
+        dialog = window._shortcut_dialog
+        assert dialog.isVisible()
+        assert not dialog.isModal()
+        assert app.activeModalWidget() is None
+        assert window.isEnabled()
+        pause_button.click()
+        assert pause_button.text() == "Resume Reading"
+        assert dialog.isVisible()
+        edit_button.click()
+        assert window._shortcut_dialog is dialog
+
+        edit = dialog.findChild(qtwidgets.QKeySequenceEdit, "capture_shortcut_previous_line")
+        edit.setKeySequence(qtgui.QKeySequence("Ctrl+Alt+L"))
+        dialog.accept()
 
         saved = tomllib.loads(
             (tmp_path / "textrun" / "config.toml").read_text(encoding="utf-8")
@@ -457,9 +477,18 @@ class TestGlobalShortcutEditor:
         )
         assert saved["global"]["capture_shortcut_next_line"] == "CTRL+ALT+M"
 
-        qtcore.QTimer.singleShot(0, lambda: app.activeModalWidget().accept())
         edit_button.click()
+        reopened = window._shortcut_dialog
+        assert reopened is not dialog
+        assert reopened.shortcut_values()["capture_shortcut_next_line"] == "CTRL+ALT+M"
+        reopened.accept()
         assert configurations == [bridges[1]]
+        assert len(registrations) == 2
+
+        edit_button.click()
+        window._pipeline = None
+        window.close()
+        assert window._shortcut_dialog is None
 
 
 class TestApplyAppIcon:

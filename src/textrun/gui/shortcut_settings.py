@@ -1,4 +1,4 @@
-"""Editable global shortcut bindings and their defaults."""
+"""Editable global shortcut bindings."""
 
 from __future__ import annotations
 
@@ -26,7 +26,6 @@ class ShortcutAction:
     config_key: str
     label: str
     description: str
-    default: str
 
 
 SHORTCUT_ACTIONS = (
@@ -35,70 +34,60 @@ SHORTCUT_ACTIONS = (
         "capture_shortcut",
         "Start capture",
         "Start textrun text capture",
-        "CTRL+ALT+X",
     ),
     ShortcutAction(
         "stop-capture",
         "capture_shortcut_stop",
         "Stop capture and finish readback",
         "Stop capture and finish readback",
-        "CTRL+ALT+Z",
     ),
     ShortcutAction(
         "stop-reading",
         "capture_shortcut_stop_reading",
         "Stop reading",
         "Stop current and queued readback",
-        "CTRL+ALT+V",
     ),
     ShortcutAction(
         "pause-resume",
         "capture_shortcut_pause_reading",
         "Pause / resume reading",
         "Pause or resume readback",
-        "CTRL+ALT+P",
     ),
     ShortcutAction(
         "skip-line",
         "capture_shortcut_skip_line",
         "Skip current line",
         "Skip the current readback line",
-        "CTRL+ALT+C",
     ),
     ShortcutAction(
         "stop-all",
         "capture_shortcut_stop_all",
         "Stop all",
         "Stop capture and readback",
-        "CTRL+ALT+SHIFT+X",
     ),
     ShortcutAction(
         "previous-line",
         "capture_shortcut_previous_line",
         "Previous line",
         "Read the previous line",
-        "CTRL+ALT+LEFT",
     ),
     ShortcutAction(
         "next-line",
         "capture_shortcut_next_line",
         "Next line",
         "Read the next line",
-        "CTRL+ALT+RIGHT",
     ),
     ShortcutAction(
         "previous-five-line",
         "capture_shortcut_previous_five_line",
         "Previous 5-line boundary",
         "Jump to the previous 5-line boundary",
-        "CTRL+ALT+SHIFT+LEFT",
     ),
     ShortcutAction(
         "next-five-line",
         "capture_shortcut_next_five_line",
         "Next 5-line boundary",
         "Jump to the next 5-line boundary",
-        "CTRL+ALT+SHIFT+RIGHT",
     ),
 )
 
@@ -136,7 +125,7 @@ class ShortcutSettingsDialog(QDialog):
             edit.setObjectName(action.config_key)
             edit.setAccessibleName(action.label)
             edit.setToolTip(action.description)
-            sequence = values.get(action.config_key, action.default)
+            sequence = values.get(action.config_key, "")
             edit.setKeySequence(
                 QKeySequence.fromString(
                     sequence, QKeySequence.SequenceFormat.PortableText

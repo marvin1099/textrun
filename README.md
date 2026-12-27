@@ -408,22 +408,10 @@ ends both immediately while preserving the collected text. **Skip Line**
 is available as a global shortcut and skips the active line (or the next
 pending line while idle); **Line ▶** reads the next pending line.
 
-Global shortcuts can be edited in the GUI using **Global Shortcuts…**; clear
-an entry there to disable it. On Wayland, saving changed shortcuts also opens
-the compositor's native shortcut configuration. The defaults are:
-
-| Action | Shortcut |
-|--------|----------|
-| Start capture | `CTRL+ALT+X` |
-| Stop capture, finish readback | `CTRL+ALT+Z` |
-| Stop reading only | `CTRL+ALT+V` |
-| Pause / resume reading | `CTRL+ALT+P` |
-| Skip current line | `CTRL+ALT+C` |
-| Stop capture and readback | `CTRL+ALT+SHIFT+X` |
-| Previous line | `CTRL+ALT+LEFT` |
-| Next line | `CTRL+ALT+RIGHT` |
-| Previous 5-line boundary | `CTRL+ALT+SHIFT+LEFT` |
-| Next 5-line boundary | `CTRL+ALT+SHIFT+RIGHT` |
+Global shortcuts are unset by default. Use **Global Shortcuts…** to assign
+them, or clear a binding to disable it. You can leave the window open as a
+reference while using Textrun. On Wayland, saving changed shortcuts also opens
+the compositor's native shortcut configuration.
 
 Shortcut bindings are configurable in `[global]`. Reader buttons also provide
 previous/next line and previous/next 5-line boundary navigation. Navigation

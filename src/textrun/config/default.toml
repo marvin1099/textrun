@@ -28,23 +28,19 @@ piper_rate = 22050
 # it: {tts_volume} (percent, ffplay/mpv) or {tts_volume_pa}
 # (linear 0-65536, paplay/pactl). Native TTS engines ignore it.
 tts_volume = 100
-# Global shortcut to start capturing while the GUI runs. Empty disables.
+# Global shortcuts are unset by default. Assign them in Global Shortcuts…
 # Wayland uses the global-shortcuts portal; X11/Win/Mac use pynput.
 # The compositor may show a dialog to confirm or change the binding.
-capture_shortcut = "CTRL+ALT+X"
-# Stop capture, then finish reading the text gathered so far.
-capture_shortcut_stop = "CTRL+ALT+Z"
-# Stop current and queued readback without stopping capture.
-capture_shortcut_stop_reading = "CTRL+ALT+V"
-# Skip the current line and continue at the next line.
-capture_shortcut_skip_line = "CTRL+ALT+C"
-# Stop capture and readback immediately.
-capture_shortcut_stop_all = "CTRL+ALT+SHIFT+X"
-# Reader navigation: previous/next line and previous/next five-line boundary.
-capture_shortcut_previous_line = "CTRL+ALT+LEFT"
-capture_shortcut_next_line = "CTRL+ALT+RIGHT"
-capture_shortcut_previous_five_line = "CTRL+ALT+SHIFT+LEFT"
-capture_shortcut_next_five_line = "CTRL+ALT+SHIFT+RIGHT"
+capture_shortcut = ""
+capture_shortcut_stop = ""
+capture_shortcut_stop_reading = ""
+capture_shortcut_pause_reading = ""
+capture_shortcut_skip_line = ""
+capture_shortcut_stop_all = ""
+capture_shortcut_previous_line = ""
+capture_shortcut_next_line = ""
+capture_shortcut_previous_five_line = ""
+capture_shortcut_next_five_line = ""
 #
 # ── Capture area (written by the GUI region picker) ─────────
 # These keys live in a profile (e.g. [profiles.wayland]) and are normally

@@ -111,6 +111,7 @@ class MainWindow(QMainWindow):
         self._selector: QtRegionSelector | None = None
         self._backend_widgets: dict[str, BackendOrderWidget] = {}
         self._shortcut_bridge = None
+        self._shortcut_dialog: ShortcutSettingsDialog | None = None
         self._capture_running = False
         self._pipeline = None
         self._capture_thread: threading.Thread | None = None
@@ -434,8 +435,6 @@ class MainWindow(QMainWindow):
         return monitors or None
 
     def _setup_global_shortcuts(self, configure_portal: bool = False) -> None:
-        from textrun.gui.shortcuts import GlobalShortcutBridge
-
         if self._shortcut_bridge is not None:
             self._shortcut_bridge.stop()
             self._shortcut_bridge = None
@@ -453,6 +452,8 @@ class MainWindow(QMainWindow):
         if not shortcuts:
             return
 
+        from textrun.gui.shortcuts import GlobalShortcutBridge
+
         bridge = GlobalShortcutBridge("org.textrun.Textrun", shortcuts, parent=self)
         bridge.activated.connect(self._on_shortcut_activated)
         bridge.registered.connect(self._on_shortcuts_registered)
@@ -468,34 +469,52 @@ class MainWindow(QMainWindow):
             bridge.configure()
 
     def _global_shortcut_values(self) -> dict[str, str]:
-        """Return global bindings, using defaults for keys absent in old configs."""
+        """Return global bindings, leaving missing keys unset."""
         global_cfg = self.config._data.get("global", {})
         return {
-            action.config_key: global_cfg.get(action.config_key, action.default)
+            action.config_key: global_cfg.get(action.config_key, "")
             for action in SHORTCUT_ACTIONS
         }
 
     def _edit_global_shortcuts(self) -> None:
+        if self._shortcut_dialog is not None:
+            self._shortcut_dialog.raise_()
+            self._shortcut_dialog.activateWindow()
+            return
+
         current_values = self._global_shortcut_values()
         dialog = ShortcutSettingsDialog(current_values, self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        self._shortcut_dialog = dialog
+        dialog.finished.connect(
+            lambda result: self._finish_shortcut_edit(dialog, current_values, result)
+        )
+        dialog.show()
+
+    def _finish_shortcut_edit(
+        self, dialog: ShortcutSettingsDialog, initial: dict[str, str], result: int
+    ) -> None:
+        self._shortcut_dialog = None
+        dialog.deleteLater()
+        if result != QDialog.DialogCode.Accepted:
+            return
+
+        current_values = self._global_shortcut_values()
+        updates = {
+            key: value
+            for key, value in dialog.shortcut_values().items()
+            if value != initial[key].strip().upper()
+            and value != current_values[key].strip().upper()
+        }
+        if not updates:
             return
 
         self._sync_current_profile_data()
         global_cfg = self.config._data.setdefault("global", {})
         previous = {
-            action.config_key: (
-                action.config_key in global_cfg,
-                global_cfg.get(action.config_key),
-            )
-            for action in SHORTCUT_ACTIONS
+            key: (key in global_cfg, global_cfg.get(key))
+            for key in updates
         }
-        values = dialog.shortcut_values()
-        changed = any(
-            values[key] != str(current_values.get(key, "")).strip().upper()
-            for key in values
-        )
-        global_cfg.update(values)
+        global_cfg.update(updates)
         try:
             target_file = self._write_config_file()
         except Exception as exc:
@@ -511,7 +530,7 @@ class MainWindow(QMainWindow):
             self.config._data,
             profile=self.profile_combo.currentText() or "global",
         )
-        self._setup_global_shortcuts(configure_portal=changed)
+        self._setup_global_shortcuts(configure_portal=True)
         self.statusBar().showMessage(f"Saved shortcuts to {target_file}", 4000)
 
     def _on_shortcuts_registered(self, info: list) -> None:
@@ -702,6 +721,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._closing.set()
+        if self._shortcut_dialog is not None:
+            self._shortcut_dialog.reject()
         if self._pipeline is not None:
             self._pipeline.stop_all()
         if self._capture_thread is not None:
