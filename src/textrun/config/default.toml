@@ -141,7 +141,7 @@ chain = ["speechd", "pyttsx3", "piper-stream", "piper", "espeak-ng"]
 # Utterances remain cancellable for skip/back navigation.
 # Streaming backends can stream each utterance directly to the player.
 # Set live_queue_chunks=false to wait until capture finishes.
-live = false
+live = true
 live_queue_chunks = true
 
 [global.tts.backends.speechd]

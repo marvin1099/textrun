@@ -21,6 +21,27 @@ def _next_started(started: queue.Queue[str]) -> str:
     return started.get(timeout=2)
 
 
+def test_stop_reading_before_worker_start_is_preserved() -> None:
+    session = ReaderSession(lambda *_: True)
+    assert session.stop_reading()
+    session.start()
+    try:
+        assert not session.snapshot().reading_enabled
+    finally:
+        session.close()
+
+
+def test_capture_only_navigation_does_not_enable_tts() -> None:
+    session = ReaderSession(lambda *_: True)
+    session.start(reading_enabled=False)
+    session.finish_capture("First.\nSecond.")
+    try:
+        assert session.next_line() is None
+        assert session.jump_to_line(2) is None
+        assert not session.snapshot().reading_enabled
+    finally:
+        session.close()
+
 def test_skip_line_interrupts_current_line_and_continues_at_next() -> None:
     started: queue.Queue[str] = queue.Queue()
     session = ReaderSession(_blocking_speaker(started))

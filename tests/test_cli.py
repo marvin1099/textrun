@@ -4,7 +4,26 @@ from __future__ import annotations
 
 import pytest
 
-from textrun.__main__ import build_parser, parse_region
+from textrun.__main__ import build_parser, main, parse_region
+from textrun.backends import screenshot
+from textrun.runner import BackendResult
+
+
+def test_cli_exits_unsuccessfully_without_overwriting_output_on_capture_failure(
+    monkeypatch, tmp_path
+):
+    config = tmp_path / "config.toml"
+    config.write_text(f'[global]\noutput_dir = "{tmp_path.as_posix()}"\n')
+    output = tmp_path / "saved.txt"
+    output.write_text("previous transcript")
+    monkeypatch.setattr(
+        screenshot, "capture", lambda *args, **kwargs: BackendResult(False, error="failed")
+    )
+    with pytest.raises(SystemExit) as exc:
+        main(["--config", str(config), "--output", str(output)])
+    assert exc.value.code == 1
+    assert output.read_text() == "previous transcript"
+    assert not list(tmp_path.glob("run-*"))
 
 
 class TestParseRegion:

@@ -170,7 +170,6 @@ def stitch_frames(frames: list[list[str]], edge_lines: int = 2) -> list[str]:
 
     total = max(positions[i] + len(frames[i]) for i in range(len(frames)))
     doc: list[str | None] = [None] * total
-    source: list[int | None] = [None] * total
 
     def is_strong(frame: list[str], k: int) -> bool:
         if len(frame) <= edge_lines * 2:
@@ -187,26 +186,6 @@ def stitch_frames(frames: list[list[str]], edge_lines: int = 2) -> list[str]:
                 idx = positions[i] + k
                 if doc[idx] is None or (not str(doc[idx]).strip() and line.strip()):
                     doc[idx] = line
-                    source[idx] = i
-
-    # Drop near-duplicate lines caused by frames disagreeing on the exact
-    # offset (OCR inserts/drops blank lines mid-frame). Only lines contributed
-    # by different frames are collapsed, so genuine repeats survive.
-    window = 10
-    for j, line in enumerate(doc):
-        if not line or not line.strip():
-            continue
-        norm = _normalize(line)
-        for k in range(max(0, j - window), j):
-            other = doc[k]
-            if (
-                other
-                and other.strip()
-                and source[k] != source[j]
-                and _normalize(other) == norm
-            ):
-                doc[j] = ""
-                break
 
     return [line if line is not None else "" for line in doc]
 

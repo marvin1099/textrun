@@ -184,13 +184,19 @@ def main(argv: list[str] | None = None) -> None:
     logger.info("Using profile: %s", config.profile)
 
     pipeline = Pipeline(config)
-    text = pipeline.run()
+    try:
+        text = pipeline.run()
+    finally:
+        pipeline.close()
 
-    if args.output:
-        args.output.write_text(text, encoding="utf-8")
-        logger.info("Text saved to %s", args.output)
-    else:
-        print(text)
+    if text or not pipeline.last_error:
+        if args.output:
+            args.output.write_text(text, encoding="utf-8")
+            logger.info("Text saved to %s", args.output)
+        else:
+            print(text)
+    if pipeline.last_error:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

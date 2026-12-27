@@ -42,7 +42,6 @@ class _PrefetchedSpeech:
     cancel_event: threading.Event
     done_event: threading.Event
     result: BackendResult | None = None
-    thread: threading.Thread | None = None
 
 
 class Pipeline:
@@ -67,6 +66,8 @@ class Pipeline:
         self._run_dir: Path | None = None
         self._prefetch_lock = threading.Lock()
         self._prefetched: _PrefetchedSpeech | None = None
+        self._prefetch_workers: set[threading.Thread] = set()
+        self._capture_worker: threading.Thread | None = None
         self.reader = ReaderSession(
             self._speak_line,
             interrupt_speech=self._interrupt_speech,
@@ -88,6 +89,29 @@ class Pipeline:
     def stop(self) -> bool:
         """Backward-compatible alias for stopping the whole session."""
         return self.stop_all()
+
+    def close(self) -> None:
+        """Close a finished run's reader and release its capture artifacts."""
+        reader_stopped = self.reader.close()
+        with self._prefetch_lock:
+            workers = list(self._prefetch_workers)
+        for worker in workers:
+            worker.join(timeout=2)
+        if self._run_dir is None or self.config.get("keep_artifacts", False):
+            return
+        if (
+            not reader_stopped
+            or any(worker.is_alive() for worker in workers)
+            or (self._capture_worker is not None and self._capture_worker.is_alive())
+        ):
+            logger.warning("Capture artifacts still in use: %s", self._run_dir)
+            return
+        try:
+            shutil.rmtree(self._run_dir)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            logger.warning("Could not remove capture artifacts: %s", exc)
 
     def _inject_region_backend(self, ss_cfg: dict, ctx: dict) -> dict:
         """Inject a grim region backend at the existing grim chain position."""
@@ -173,6 +197,7 @@ class Pipeline:
             name="textrun-capture",
             daemon=True,
         )
+        self._capture_worker = producer
         try:
             producer.start()
             while True:
@@ -213,6 +238,10 @@ class Pipeline:
                     if delta:
                         self.reader.append_text(delta)
                 elif not ocr_result.cancelled:
+                    if not ocr_result.success:
+                        self.last_error = (
+                            f"OCR failed on frame {frame.attempt}: {ocr_result.error}"
+                        )
                     logger.warning(
                         "OCR failed or returned empty: %s", ocr_result.error
                     )
@@ -455,7 +484,7 @@ class Pipeline:
         """Prepare the next utterance as soon as it is available during playback."""
         if current_token is None:
             return
-        while not done_event.wait(0.05):
+        while not done_event.is_set():
             if (
                 cancel_event.is_set()
                 or self.reader.active_utterance_token() != current_token
@@ -465,6 +494,7 @@ class Pipeline:
             if utterance is not None:
                 self._start_prefetch(utterance, backend_name)
                 return
+            done_event.wait(0.05)
 
     def _start_prefetch(
         self, utterance: ReaderUtterance, backend_name: str
@@ -495,9 +525,9 @@ class Pipeline:
                 and not previous.cancel_event.is_set()
             ):
                 return
+            if previous is not None:
+                self._discard_prefetch_locked(previous)
             self._prefetched = record
-        if previous is not None:
-            previous.cancel_event.set()
 
         # A navigation can race with registration. Revalidate after publishing
         # the record so either this check or the interruption hook cancels it.
@@ -505,13 +535,22 @@ class Pipeline:
             self._cancel_prefetch(record)
             return
 
-        record.thread = threading.Thread(
+        worker = threading.Thread(
             target=self._run_prefetch,
             args=(record,),
             name="textrun-tts-prefetch-job",
             daemon=True,
         )
-        record.thread.start()
+        with self._prefetch_lock:
+            if record.cancel_event.is_set():
+                return
+            self._prefetch_workers.add(worker)
+            try:
+                worker.start()
+            except Exception:
+                self._prefetch_workers.remove(worker)
+                self._prefetched = None
+                raise
 
     def _run_prefetch(self, record: _PrefetchedSpeech) -> None:
         """Run one configured file backend without touching the live TTS chain."""
@@ -534,13 +573,6 @@ class Pipeline:
             }
             result = tts.synthesize(config, context, skip=set())
             record.result = result
-            if (
-                record.cancel_event.is_set()
-                or not result.success
-                or result.cancelled
-                or result.direct_audio
-            ):
-                self._remove_audio_file(record.path)
         except Exception as exc:
             logger.warning("Could not pre-synthesize next utterance: %s", exc)
             record.result = BackendResult(
@@ -548,9 +580,19 @@ class Pipeline:
                 error=str(exc),
                 backend_name=record.backend_name,
             )
-            self._remove_audio_file(record.path)
         finally:
-            record.done_event.set()
+            with self._prefetch_lock:
+                result = record.result
+                if (
+                    record.cancel_event.is_set()
+                    or result is None
+                    or not result.success
+                    or result.cancelled
+                    or result.direct_audio
+                ):
+                    self._remove_audio_file(record.path)
+                record.done_event.set()
+                self._prefetch_workers.discard(threading.current_thread())
 
     def _take_prefetched(
         self,
@@ -581,7 +623,7 @@ class Pipeline:
             if self._prefetched is not record or not still_current:
                 if self._prefetched is record:
                     self._prefetched = None
-                record.cancel_event.set()
+                self._discard_prefetch_locked(record)
                 return None
             self._prefetched = None
 
@@ -609,7 +651,12 @@ class Pipeline:
             if current is None or (record is not None and current is not record):
                 return
             self._prefetched = None
-            current.cancel_event.set()
+            self._discard_prefetch_locked(current)
+
+    def _discard_prefetch_locked(self, record: _PrefetchedSpeech) -> None:
+        record.cancel_event.set()
+        if record.done_event.is_set():
+            self._remove_audio_file(record.path)
 
     @staticmethod
     def _remove_audio_file(path: Path | None) -> None:

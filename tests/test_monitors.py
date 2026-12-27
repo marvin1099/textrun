@@ -79,6 +79,12 @@ class TestRegionCropRect:
         # real origin 1920 + (2020-1920)*1.5 = 2070
         assert rect == (2070, 150, 1920, 1080)
 
+    def test_region_on_right_monitor_across_desktop_gap(self):
+        left, right = _pair_mixed_dpi()
+        right["logical_x"] += 100
+        region = {"x": 2120, "y": 100, "width": 1280, "height": 720}
+        assert region_crop_rect(region, [right, left]) == (2170, 150, 1920, 1080)
+
     def test_region_spanning_picks_largest_overlap(self):
         # Mostly on the left monitor but touching both
         region = {"x": 1520, "y": 0, "width": 800, "height": 1080}

@@ -87,6 +87,46 @@ class TestLastProfileState:
         assert data["global"]["last_profile"] == "wayland"
         assert data["profiles"]["wayland"]["inherits"] == "global"
 
+    def test_explicit_config_save_preserves_disabled_settings(
+        self, monkeypatch, tmp_path
+    ):
+        import pytest
+
+        qtwidgets = pytest.importorskip("PySide6.QtWidgets")
+        from textrun.config import load_config
+        from textrun.gui.main_window import MainWindow
+
+        monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+        _install_fake_shortcut_bridge(monkeypatch)
+        path = tmp_path / "custom.toml"
+        path.write_text(
+            '[global]\ncapture_shortcut = ""\n'
+            '[global.tts]\nchain = ["piper"]\nlive = true\n'
+            '[profiles.wayland.tts]\nchain = ["piper"]\nlive = false\n',
+            encoding="utf-8",
+        )
+        app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
+        window = MainWindow(load_config(path, profile="wayland"))
+        window._on_profile_changed("wayland")
+        reloaded = load_config(path, profile="wayland")
+        assert reloaded.get("last_profile") == "wayland"
+        assert reloaded.get("capture_shortcut") == ""
+        assert reloaded.get_section("tts")["live"] is False
+        assert not (tmp_path / "xdg").exists()
+        window.close()
+        app.processEvents()
+
+    def test_partial_capture_reports_backend_failure(self, monkeypatch, tmp_path):
+        from types import SimpleNamespace
+
+        window, _ = self._make_window(monkeypatch, tmp_path)
+        window._pipeline = SimpleNamespace(last_error="Screenshot failed")
+        window._on_capture_finished(True)
+        assert (
+            window.statusBar().currentMessage() == "Capture incomplete: Screenshot failed"
+        )
+
     def test_last_profile_not_in_backend_context(self, monkeypatch, tmp_path):
         from textrun.config import Config
 

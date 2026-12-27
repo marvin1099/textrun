@@ -60,14 +60,14 @@ def test_last_capture_attempt_does_not_scroll(monkeypatch, tmp_path) -> None:
     assert scroll_calls == []
 
 
-def test_file_tts_prefetches_next_utterance_during_playback(
+def test_file_tts_prefetches_across_blank_lines_during_playback(
     monkeypatch, tmp_path
 ) -> None:
     from textrun.backends import audio, tts
 
     scroll_calls: list[bool] = []
     _install_capture_backends(
-        monkeypatch, "First sentence.\nSecond sentence.", scroll_calls
+        monkeypatch, "First sentence.\n\nSecond sentence.", scroll_calls
     )
     pipeline = Pipeline(
         _config(
@@ -106,7 +106,7 @@ def test_file_tts_prefetches_next_utterance_during_playback(
     monkeypatch.setattr(tts, "synthesize", synthesize)
     monkeypatch.setattr(audio, "play", play)
 
-    assert pipeline.run() == "First sentence.\nSecond sentence."
+    assert pipeline.run() == "First sentence.\n\nSecond sentence."
 
     assert [text for text, _path in synthesized] == [
         "First sentence.",
@@ -238,10 +238,13 @@ def test_pause_invalidates_pending_prefetch(tmp_path) -> None:
         done_event=threading.Event(),
     )
     pipeline._prefetched = record
+    record.path.write_bytes(b"finished speech")
+    record.done_event.set()
 
     assert pipeline.reader.pause_reading()
     assert record.cancel_event.is_set()
     assert pipeline._prefetched is None
+    assert not record.path.exists()
 
 
 def test_navigation_invalidates_pending_prefetch(tmp_path) -> None:
@@ -506,7 +509,7 @@ def test_run_outputs_use_private_per_run_directories(monkeypatch, tmp_path) -> N
     scroll_calls: list[bool] = []
     _install_capture_backends(monkeypatch, "one line", scroll_calls)
     first = Pipeline(_config(tmp_path))
-    second = Pipeline(_config(tmp_path))
+    second = Pipeline(_config(tmp_path, keep_artifacts=True))
 
     first.run()
     second.run()
@@ -516,6 +519,10 @@ def test_run_outputs_use_private_per_run_directories(monkeypatch, tmp_path) -> N
     assert first._run_dir != second._run_dir
     assert first._run_dir.stat().st_mode & 0o777 == 0o700
     assert (first._run_dir / "stitched.txt").read_text() == "one line"
+    first.close()
+    second.close()
+    assert not first._run_dir.exists()
+    assert (second._run_dir / "stitched.txt").is_file()
 
 
 def test_capture_and_scroll_continue_while_ocr_processes_previous_frame(

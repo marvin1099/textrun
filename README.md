@@ -362,8 +362,10 @@ default. Native TTS engines (speechd, pyttsx3) and playsound3 ignore it.
 
 ### Live reading
 
-With `tts.live = true` in `[global.tts]`, text starts playing while
-capture is still running instead of after the last frame:
+New config files enable `tts.live` by default, so text starts playing while
+capture is still running instead of after the last frame. Existing config files
+keep their saved values; set `live = true` under `[global.tts]` to enable it
+for an older config:
 
 ```toml
 [global.tts]
@@ -416,7 +418,10 @@ clamps to the available transcript.
 
 Each run writes intermediate screenshots and text to a private, unique
 subdirectory under `output_dir`, preventing concurrent runs from overwriting
-one another.
+one another. The CLI removes these files on clean shutdown. The GUI retains them
+for the current reader session and removes them when you start another capture
+or close Textrun. Set `keep_artifacts = true` in `[global]` to keep these files
+for debugging, or use `--output FILE` to save just the CLI transcript.
 
 Capture/scroll and OCR overlap through a bounded queue, while OCR results remain
 in capture order. **Stop Capture** drains frames already captured before

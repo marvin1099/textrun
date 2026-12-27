@@ -65,6 +65,7 @@ class ReaderSession:
         self._generation = 0
         self._capture_stop = threading.Event()
         self._capture_finished = False
+        self._tts_enabled = True
         self._reading_enabled = True
         self._paused = False
         self._live = True
@@ -84,7 +85,10 @@ class ReaderSession:
                 return
             self._started = True
             self._live = live
-            self._reading_enabled = reading_enabled
+            self._tts_enabled = reading_enabled
+            self._reading_enabled = self._reading_enabled and reading_enabled
+            if not self._reading_enabled:
+                self._paused = False
             self._worker = threading.Thread(
                 target=self._run, name="textrun-reader", daemon=True
             )
@@ -192,7 +196,7 @@ class ReaderSession:
         if line_number < 1:
             line_number = 1
         with self._condition:
-            if not self._lines:
+            if not self._tts_enabled or not self._lines:
                 return None
             target = line_number - 1
             target = min(target, len(self._lines) - 1)
@@ -204,7 +208,7 @@ class ReaderSession:
     def skip_line(self) -> int | None:
         """Stop the current line and continue at the next pending line."""
         with self._condition:
-            if not self._lines:
+            if not self._tts_enabled or not self._lines:
                 return None
             if self._active_index is not None:
                 target = self._active_index + 1
@@ -224,7 +228,7 @@ class ReaderSession:
     def next_line(self) -> int | None:
         """Read the next line, or do nothing at the end of a finished text."""
         with self._condition:
-            if not self._lines:
+            if not self._tts_enabled or not self._lines:
                 return None
             target = (
                 self._active_index + 1
@@ -255,7 +259,7 @@ class ReaderSession:
     def previous_line(self) -> int | None:
         """Interrupt the current line and replay the preceding line."""
         with self._condition:
-            if not self._lines:
+            if not self._tts_enabled or not self._lines:
                 return None
             anchor = (
                 self._active_index
@@ -271,7 +275,7 @@ class ReaderSession:
     def next_five_line(self) -> int | None:
         """Jump to the next 5-line boundary (5, 10, 15, ...)."""
         with self._condition:
-            if not self._lines:
+            if not self._tts_enabled or not self._lines:
                 return None
             current = self._current_line_number()
             if current is None:
@@ -287,7 +291,7 @@ class ReaderSession:
     def previous_five_line(self) -> int | None:
         """Jump to the previous 5-line boundary, clamped at line one."""
         with self._condition:
-            if not self._lines:
+            if not self._tts_enabled or not self._lines:
                 return None
             current = self._current_line_number()
             if current is None:
@@ -385,7 +389,7 @@ class ReaderSession:
                 or self._paused
             ):
                 return None
-            start = self._active_end_index + 1
+            start = self._next_spoken_index_locked(self._active_end_index + 1)
             if start >= len(self._lines):
                 return None
             chunk = self._speech_chunk_locked(start)
@@ -412,13 +416,22 @@ class ReaderSession:
                 pending_index = self._active_end_index + 1
             else:
                 pending_index = self._cursor
-            if pending_index != utterance.start_index:
+            pending_index = self._next_spoken_index_locked(pending_index)
+            if (
+                pending_index >= len(self._lines)
+                or pending_index != utterance.start_index
+            ):
                 return False
             chunk = self._speech_chunk_locked(pending_index)
             return chunk is not None and chunk[0] == utterance.text
 
-    def close(self, timeout: float = 2.0) -> None:
-        """Stop this session and release its worker."""
+    def _next_spoken_index_locked(self, index: int) -> int:
+        while index < len(self._lines) and not self._lines[index].strip():
+            index += 1
+        return index
+
+    def close(self, timeout: float = 2.0) -> bool:
+        """Stop this session and report whether its worker has exited."""
         self.stop_all()
         with self._condition:
             self._closed = True
@@ -426,6 +439,7 @@ class ReaderSession:
             worker = self._worker
         if worker is not None and worker is not threading.current_thread():
             worker.join(timeout=timeout)
+        return worker is None or not worker.is_alive()
 
     def _current_line_number(self) -> int | None:
         index = self._active_index if self._active_index is not None else self._position

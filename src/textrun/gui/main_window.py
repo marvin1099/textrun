@@ -38,7 +38,6 @@ from PySide6.QtWidgets import (
 from textrun.config import (
     CONFIG_FILENAME,
     Config,
-    _trim_empty,
     detect_profile,
     get_config_dir,
     load_config,
@@ -107,6 +106,7 @@ class MainWindow(QMainWindow):
     def __init__(self, config: Config | None = None):
         super().__init__()
         self.config = config or load_config()
+        self._config_path = self.config.path
         self._region: tuple[int, int, int, int] | None = None
         self._selector: QtRegionSelector | None = None
         self._backend_widgets: dict[str, BackendOrderWidget] = {}
@@ -114,6 +114,7 @@ class MainWindow(QMainWindow):
         self._capture_running = False
         self._pipeline = None
         self._capture_thread: threading.Thread | None = None
+        self._closing = threading.Event()
         self._reader_window = None
 
         self.setWindowTitle("textrun - Text Reader Config")
@@ -595,8 +596,9 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Capturing (profile: {profile})...", 0)
 
         if self._pipeline is not None:
-            self._pipeline.reader.close()
-        self._pipeline = Pipeline(config)
+            self._pipeline.close()
+        pipeline = Pipeline(config)
+        self._pipeline = pipeline
         self.btn_pause_reading.setText("Pause Reading")
         if self._reader_window is not None:
             self._reader_window.set_session(self._pipeline.reader)
@@ -604,10 +606,14 @@ class MainWindow(QMainWindow):
         def work():
             ok = False
             try:
-                text = self._pipeline.run()
+                text = pipeline.run()
                 ok = bool(text.strip())
-            except Exception:
+            except Exception as exc:
+                pipeline.last_error = str(exc) or type(exc).__name__
                 logger.exception("Capture failed")
+            finally:
+                if self._closing.is_set():
+                    pipeline.close()
             self.capture_finished.emit(ok)
 
         self._capture_thread = threading.Thread(target=work, daemon=True)
@@ -684,21 +690,26 @@ class MainWindow(QMainWindow):
 
     def _on_capture_finished(self, ok: bool) -> None:
         self._capture_running = False
-        if ok:
-            self.statusBar().showMessage("Capture finished", 5000)
-        elif self._pipeline is not None and self._pipeline.last_error:
+        if self._pipeline is not None and self._pipeline.last_error:
+            label = "Capture incomplete" if ok else "Capture failed"
             self.statusBar().showMessage(
-                f"Capture failed: {self._pipeline.last_error}", 8000
+                f"{label}: {self._pipeline.last_error}", 8000
             )
+        elif ok:
+            self.statusBar().showMessage("Capture finished", 5000)
         else:
             self.statusBar().showMessage("Capture finished (no text found)", 5000)
 
     def closeEvent(self, event) -> None:
+        self._closing.set()
         if self._pipeline is not None:
             self._pipeline.stop_all()
-            self._pipeline.reader.close()
-        if self._capture_thread is not None and self._capture_thread.is_alive():
+        if self._capture_thread is not None:
             self._capture_thread.join(timeout=2)
+        if self._pipeline is not None and (
+            self._capture_thread is None or not self._capture_thread.is_alive()
+        ):
+            self._pipeline.close()
         if self._shortcut_bridge is not None:
             self._shortcut_bridge.stop()
         super().closeEvent(event)
@@ -755,9 +766,8 @@ class MainWindow(QMainWindow):
         import tomlkit
         from tomlkit import TOMLDocument
 
-        target_dir = get_config_dir()
-        target_dir.mkdir(parents=True, exist_ok=True)
-        target_file = target_dir / CONFIG_FILENAME
+        target_file = self._config_path or get_config_dir() / CONFIG_FILENAME
+        target_file.parent.mkdir(parents=True, exist_ok=True)
 
         data = self._build_save_data()
         doc = self.config._data
@@ -808,18 +818,12 @@ class MainWindow(QMainWindow):
     def _build_save_data(self) -> dict:
         """Trimmed config for writing: global full, profiles as diffs only."""
         global_cfg = self.config._data.get("global", {})
-        trimmed_global = _trim_empty(global_cfg)
-        if trimmed_global == global_cfg:
-            # Nothing stripped: serialize the original object so tomlkit
-            # comments and formatting survive the round-trip
-            trimmed_global = global_cfg
-        save_data: dict = {"global": trimmed_global}
+        save_data: dict = {"global": global_cfg}
         for pname in self.config.list_profiles():
             if pname == "global":
                 continue
             trimmed = trim_profile(self.config._data, pname)
-            if trimmed:
-                save_data.setdefault("profiles", {})[pname] = trimmed
+            save_data.setdefault("profiles", {})[pname] = trimmed
         return save_data
 
 

@@ -258,72 +258,40 @@ def _spans(axis: str, o: dict, m: dict) -> bool:
     return min(o1, m1) - max(o0, m0) > _EDGE_TOL
 
 
-def _touches(o: dict, m: dict, side: str) -> bool:
-    """True if o's edge opposite of *side* aligns with m's *side* edge."""
-    if side == "left":
-        return abs(o["logical_x"] + o["logical_width"] - m["logical_x"]) <= _EDGE_TOL
-    return abs(o["logical_y"] + o["logical_height"] - m["logical_y"]) <= _EDGE_TOL
-
-
 def resolve_origins(monitors: list[dict]) -> list[tuple[int, int]]:
     """Real-pixel origin of every monitor tile inside a full-desktop shot.
 
-    Edge adjacency propagates exact positions across grid-aligned layouts
-    (side-by-side, stacked, L-shape). Monitors whose position cannot be
-    derived this way fall back to a uniform aggregate-scale estimate.
+    Place tiles relative to the nearest preceding monitor in the same band.
+    Across a gap, estimate its pixel width using that monitor's scale.
     """
-    n = len(monitors)
-    rx: list[int | None] = [None] * n
-    ry: list[int | None] = [None] * n
+    def resolve_axis(axis: str, other_axis: str, dimension: str) -> list[int]:
+        logical = f"logical_{axis}"
+        logical_size = f"logical_{dimension}"
+        real_size = f"real_{dimension}"
+        origins = [0] * len(monitors)
+        ordered = sorted(range(len(monitors)), key=lambda i: monitors[i][logical])
+        for i in ordered:
+            m = monitors[i]
+            nearest_gap = float("inf")
+            anchor = None
+            for j, other in enumerate(monitors):
+                gap = m[logical] - (other[logical] + other[logical_size])
+                if (
+                    other[logical] < m[logical]
+                    and -_EDGE_TOL <= gap < nearest_gap
+                    and _spans(other_axis, other, m)
+                ):
+                    nearest_gap = gap
+                    anchor = j
+            if anchor is None:
+                continue
+            other = monitors[anchor]
+            scale = other[real_size] / other[logical_size]
+            gap_pixels = round(nearest_gap * scale) if nearest_gap > _EDGE_TOL else 0
+            origins[i] = origins[anchor] + other[real_size] + gap_pixels
+        return origins
 
-    for i, m in enumerate(monitors):
-        if not any(
-            j != i and _touches(o, m, "left") and _spans("y", o, m)
-            for j, o in enumerate(monitors)
-        ):
-            rx[i] = 0
-        if not any(
-            j != i and _touches(o, m, "top") and _spans("x", o, m)
-            for j, o in enumerate(monitors)
-        ):
-            ry[i] = 0
-
-    for _ in range(n):
-        changed = False
-        for i, m in enumerate(monitors):
-            for j, o in enumerate(monitors):
-                if i == j:
-                    continue
-                if rx[i] is None and _touches(o, m, "left") and _spans("y", o, m):
-                    cand = rx[j]
-                    if cand is not None:
-                        rx[i] = cand + o["real_width"]
-                        changed = True
-                if ry[i] is None and _touches(o, m, "top") and _spans("x", o, m):
-                    cand = ry[j]
-                    if cand is not None:
-                        ry[i] = cand + o["real_height"]
-                        changed = True
-        if not changed:
-            break
-
-    def fill(vals: list[int | None], lkey: str) -> None:
-        unresolved = [i for i, v in enumerate(vals) if v is None]
-        if not unresolved:
-            return
-        sum_l = sum(m[lkey] for m in monitors)
-        sum_r = sum(
-            m["real_width" if lkey == "logical_width" else "real_height"]
-            for m in monitors
-        )
-        scale = sum_r / sum_l if sum_l else 1.0
-        base = min(m[lkey] for m in monitors)
-        for i in unresolved:
-            vals[i] = round((monitors[i][lkey] - base) * scale)
-
-    fill(rx, "logical_x")
-    fill(ry, "logical_y")
-    return [(int(a), int(b)) for a, b in zip(rx, ry)]
+    return list(zip(resolve_axis("x", "y", "width"), resolve_axis("y", "x", "height")))
 
 
 def image_bounds(monitors: list[dict]) -> tuple[int, int, int, int]:

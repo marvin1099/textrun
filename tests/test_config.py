@@ -164,6 +164,19 @@ class TestConfig:
         assert "tts_volume" in data["global"]
         assert "tts_volume" not in data["global"].get("tts", {})
 
+    def test_bundled_defaults_enable_live_reading(self):
+        import textrun.config
+
+        package_default = (
+            Path(textrun.config.__file__).parent / "config" / "default.toml"
+        )
+        repository_default = (
+            Path(__file__).resolve().parents[1] / "config" / "default.toml"
+        )
+
+        for path in (package_default, repository_default):
+            assert read_toml(path)["global"]["tts"]["live"] is True
+
     def test_build_context_capture_shortcut(self):
         cfg = Config({"global": {"capture_shortcut": "CTRL+ALT+X"}})
         assert cfg.get("capture_shortcut") == "CTRL+ALT+X"

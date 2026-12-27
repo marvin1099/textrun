@@ -11,6 +11,12 @@ from textrun.stitcher import (
 )
 
 
+def test_stitch_frames_preserves_repeated_headings() -> None:
+    first = ["Heading.", "First.", "Second.", "Third.", "Fourth."]
+    second = ["First.", "Second.", "Third.", "Fourth.", "Heading.", "Fifth."]
+    assert stitch_frames([first, second]) == first + ["Heading.", "Fifth."]
+
+
 class TestFindOverlap:
     def test_perfect_overlap(self):
         a = ["line1", "line2", "line3"]

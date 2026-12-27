@@ -86,7 +86,7 @@ def trim_profile(data: dict[str, Any], profile_name: str) -> dict[str, Any]:
     """Remove sections and settings from a profile that match its parent.
 
     Only keeps values that actually differ from the inherited parent,
-    so the config file stays clean. Also strips empty dicts/lists/strings.
+    so the config file stays clean.
     """
     profiles = data.get("profiles", {})
     global_cfg = data.get("global", {})
@@ -105,40 +105,10 @@ def trim_profile(data: dict[str, Any], profile_name: str) -> dict[str, Any]:
             trimmed[key] = value
             continue
         parent_value = parent.get(key)
-        if isinstance(value, dict) and isinstance(parent_value, dict):
-            # For section dicts (backends etc), compare chains
-            if "chain" in value and "chain" in parent_value:
-                if value["chain"] != parent_value["chain"]:
-                    trimmed[key] = value
-            elif value != parent_value:
-                trimmed[key] = value
-        elif value != parent_value:
+        if value != parent_value:
             trimmed[key] = value
 
-    return _trim_empty(trimmed)
-
-
-def _trim_empty(obj: Any) -> Any:
-    """Recursively remove empty dicts, empty lists, and empty strings."""
-    if isinstance(obj, dict):
-        result = {}
-        for k, v in obj.items():
-            cleaned = _trim_empty(v)
-            if (
-                cleaned is not None
-                and cleaned != {}
-                and cleaned != []
-                and cleaned != ""
-            ):
-                result[k] = cleaned
-        return result if result else None
-    if isinstance(obj, list):
-        result = [_trim_empty(item) for item in obj]
-        result = [
-            item for item in result if item is not None and item != {} and item != []
-        ]
-        return result if result else None
-    return obj
+    return trimmed
 
 
 def resolve_inheritance(
@@ -191,10 +161,13 @@ def resolve_inheritance(
 class Config:
     """Main configuration object."""
 
-    def __init__(self, data: dict[str, Any], profile: str = "global"):
+    def __init__(
+        self, data: dict[str, Any], profile: str = "global", *, path: Path | None = None
+    ):
         self._data = data
         self._profile = profile
         self._profile_data = self._resolve_profile(profile)
+        self.path = path
 
     def _resolve_profile(self, profile_name: str) -> dict[str, Any]:
         """Get the merged config for a specific profile."""
@@ -299,4 +272,4 @@ def load_config(user_config: Path | None = None, profile: str = "global") -> Con
                 logger.info("Created empty config at %s", config_path)
 
     data = load_toml(config_path)
-    return Config(data, profile=profile)
+    return Config(data, profile=profile, path=config_path.resolve())
