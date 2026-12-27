@@ -301,6 +301,11 @@ class TestGlobalShortcutEditor:
         monkeypatch.setattr(shortcuts_module, "GlobalShortcutBridge", FakeBridge)
         app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
         window = MainWindow(Config({"global": {"tts_enabled": False}}))
+        reader_control_labels = {
+            button.text() for button in window.findChildren(qtwidgets.QPushButton)
+        }
+        assert "Line ▶" in reader_control_labels
+        assert "Skip Line" not in reader_control_labels
 
         expected_ids = {
             "start-capture",

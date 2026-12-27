@@ -225,11 +225,6 @@ class MainWindow(QMainWindow):
         controls = [
             ("◀ 5", "previous_five_line", "Previous 5-line boundary"),
             ("◀ Line", "previous_line", "Read the previous line"),
-            (
-                "Skip Line",
-                "skip_line",
-                "Skip the active line, or the next pending line when idle",
-            ),
             ("Line ▶", "next_line", "Read the next pending line"),
             ("5 ▶", "next_five_line", "Next 5-line boundary"),
         ]

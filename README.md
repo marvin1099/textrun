@@ -384,8 +384,8 @@ stops scrolling and finishes reading the collected text. **Pause Reading**
 interrupts the current sentence and resumes it from the beginning. **Stop Reading**
 cancels active and queued speech but leaves capture running. **Stop All**
 ends both immediately while preserving the collected text. **Skip Line**
-skips the active line (or the next pending line while idle); **Line ▶** reads
-the next pending line.
+is available as a global shortcut and skips the active line (or the next
+pending line while idle); **Line ▶** reads the next pending line.
 
 Global shortcuts can be edited in the GUI using **Global Shortcuts…**; clear
 an entry there to disable it. On Wayland, saving changed shortcuts also opens
