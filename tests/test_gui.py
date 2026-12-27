@@ -492,14 +492,20 @@ class TestReaderWindow:
         _app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
         session = ReaderSession(wait_for_cancel)
         session.start(live=True)
-        session.append_text("first line\nsecond line")
+        session.append_text("first line continues\nsecond line completes it.")
         assert started.wait(timeout=1)
 
         window = ReaderWindow(session)
         window.refresh()
-        assert window.transcript.toPlainText() == "first line\nsecond line"
-        assert "Line 1 / 2" in window.status.text()
-        assert window.transcript.textCursor().selectedText() == "first line"
+        assert (
+            window.transcript.toPlainText()
+            == "first line continues\nsecond line completes it."
+        )
+        assert "Lines 1–2 / 2 lines" in window.status.text()
+        assert (
+            window.transcript.textCursor().selectedText()
+            == "first line continues\u2029second line completes it."
+        )
 
         window.close()
         session.close()

@@ -93,7 +93,7 @@ def test_stop_capture_finishes_readback_without_scrolling(
     assert pipeline.run() == "one\ntwo"
 
     assert scroll_calls == []
-    assert spoken == ["one", "two"]
+    assert spoken == ["one two"]
 
 
 def test_stop_all_keeps_captured_text_but_cancels_readback(
@@ -189,7 +189,7 @@ def test_stop_capture_drains_frames_already_in_the_queue(monkeypatch, tmp_path) 
     assert capture_count == 2
     assert ocr_calls == 2
     assert scroll_calls == [True, True]
-    assert spoken == ["first page", "second page"]
+    assert spoken == ["first page second page"]
 
 
 def test_stop_all_drops_queued_ocr_but_keeps_processed_text(

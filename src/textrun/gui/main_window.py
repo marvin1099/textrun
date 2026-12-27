@@ -244,7 +244,7 @@ class MainWindow(QMainWindow):
         self.btn_pause_reading = QPushButton("Pause Reading")
         self.btn_pause_reading.setObjectName("pause_reading_button")
         self.btn_pause_reading.setToolTip(
-            "Pause readback; resuming restarts the interrupted line"
+            "Pause readback; resuming restarts the interrupted sentence"
         )
         self.btn_pause_reading.clicked.connect(self._toggle_reading_pause)
         layout.addWidget(self.btn_pause_reading)

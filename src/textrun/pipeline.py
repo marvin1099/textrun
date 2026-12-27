@@ -340,7 +340,7 @@ class Pipeline:
         return attempt
 
     def _speak_line(self, text: str, cancel_event: threading.Event) -> bool:
-        """Speak one line via the configured TTS/audio fallback chains."""
+        """Speak one reader utterance via the configured TTS/audio chains."""
         context = {
             **self.ctx,
             "output_path": self._screenshot_path,
@@ -356,7 +356,7 @@ class Pipeline:
         if cancel_event.is_set() or tts_result.cancelled:
             return False
         if not tts_result.success:
-            logger.error("TTS failed for line: %s", tts_result.error)
+            logger.error("TTS failed for utterance: %s", tts_result.error)
             return False
         if tts_result.direct_audio:
             return True

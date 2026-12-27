@@ -136,9 +136,10 @@ function = "rapidocr_extract"
 [global.tts]
 # piper-stream plays audio live while synthesis is still running
 chain = ["speechd", "pyttsx3", "piper-stream", "piper", "espeak-ng"]
-# Live reading speaks confirmed OCR lines while capture is running.
-# Lines are separate cancellable utterances for skip/back navigation.
-# Streaming backends can stream each line directly to the player.
+# Live reading speaks confirmed OCR text while capture is running.
+# Wrapped rows are combined into sentence utterances for smoother speech.
+# Utterances remain cancellable for skip/back navigation.
+# Streaming backends can stream each utterance directly to the player.
 # Set live_queue_chunks=false to wait until capture finishes.
 live = false
 live_queue_chunks = true

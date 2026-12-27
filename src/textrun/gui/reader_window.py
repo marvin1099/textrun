@@ -28,7 +28,7 @@ class ReaderWindow(QMainWindow):
         self.resize(720, 520)
         self._session = session
         self._last_text = ""
-        self._last_line: int | None = None
+        self._last_line_range: tuple[int, int] | None = None
 
         central = QWidget(self)
         layout = QVBoxLayout(central)
@@ -54,7 +54,7 @@ class ReaderWindow(QMainWindow):
     def set_session(self, session: ReaderSession | None) -> None:
         self._session = session
         self._last_text = ""
-        self._last_line = None
+        self._last_line_range = None
         self.refresh()
 
     def refresh(self) -> None:
@@ -67,27 +67,49 @@ class ReaderWindow(QMainWindow):
         if text_changed:
             self.transcript.setPlainText(snapshot.text)
             self._last_text = snapshot.text
-        if text_changed or snapshot.current_line != self._last_line:
-            self._highlight_line(snapshot.current_line)
-            self._last_line = snapshot.current_line
+        if snapshot.current_line is None:
+            line_range = None
+        else:
+            line_range = (
+                snapshot.current_line,
+                snapshot.current_line_end or snapshot.current_line,
+            )
+        if text_changed or line_range != self._last_line_range:
+            self._highlight_lines(line_range)
+            self._last_line_range = line_range
         if snapshot.current_line is None:
             location = f"0 / {snapshot.total_lines} lines"
+        elif line_range is not None and line_range[0] != line_range[1]:
+            location = (
+                f"Lines {line_range[0]}–{line_range[1]} / "
+                f"{snapshot.total_lines} lines"
+            )
         else:
             location = f"Line {snapshot.current_line} / {snapshot.total_lines}"
         error = f" — {snapshot.last_error}" if snapshot.last_error else ""
         self.status.setText(f"{snapshot.status} · {location}{error}")
 
-    def _highlight_line(self, line_number: int | None) -> None:
-        if line_number is None:
+    def _highlight_lines(self, line_range: tuple[int, int] | None) -> None:
+        if line_range is None:
             self.transcript.setExtraSelections([])
             return
 
+        start_line, end_line = line_range
         cursor = self.transcript.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.Start)
-        for _ in range(max(0, line_number - 1)):
+        for _ in range(max(0, start_line - 1)):
             if not cursor.movePosition(QTextCursor.MoveOperation.NextBlock):
                 break
-        cursor.select(QTextCursor.SelectionType.LineUnderCursor)
+        for _ in range(max(0, end_line - start_line)):
+            if not cursor.movePosition(
+                QTextCursor.MoveOperation.NextBlock,
+                QTextCursor.MoveMode.KeepAnchor,
+            ):
+                break
+        cursor.movePosition(
+            QTextCursor.MoveOperation.EndOfLine,
+            QTextCursor.MoveMode.KeepAnchor,
+        )
 
         selection = QTextEdit.ExtraSelection()
         selection.cursor = cursor

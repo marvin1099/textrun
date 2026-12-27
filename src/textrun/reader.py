@@ -25,15 +25,16 @@ class ReaderSnapshot:
     status: str
     last_error: str | None
     paused: bool = False
+    current_line_end: int | None = None
 
 
 class ReaderSession:
     """Coordinate captured lines, speech playback, and reader navigation.
 
     ``speak_line`` is called serially on a worker thread with a cancellation
-    event for the current line. Navigation cancels the in-flight line before
-    moving the cursor. The capture producer can append stable text while that
-    worker is reading.
+    event for each utterance. Wrapped OCR rows can form one sentence utterance.
+    Navigation cancels in-flight speech before moving the transcript cursor.
+    The capture producer can append stable text while that worker is reading.
     """
 
     def __init__(
@@ -49,6 +50,7 @@ class ReaderSession:
         self._cursor = 0
         self._position = -1
         self._active_index: int | None = None
+        self._active_end_index: int | None = None
         self._active_cancel: threading.Event | None = None
         self._interruptions_pending = 0
         self._generation = 0
@@ -117,7 +119,7 @@ class ReaderSession:
         return True
 
     def pause_reading(self) -> bool:
-        """Pause readback, restarting an interrupted line when resumed."""
+        """Pause readback, restarting the interrupted sentence when resumed."""
         with self._condition:
             if not self._reading_enabled or self._paused:
                 return False
@@ -165,6 +167,10 @@ class ReaderSession:
                 if self._active_index is not None:
                     self._active_index = min(
                         self._active_index, len(self._lines) - 1
+                    )
+                if self._active_end_index is not None:
+                    self._active_end_index = min(
+                        self._active_end_index, len(self._lines) - 1
                     )
             self._capture_finished = True
             self._capture_stop.set()
@@ -290,6 +296,11 @@ class ReaderSession:
         with self._condition:
             current_line = self._current_line_number()
             speaking = self._active_index is not None
+            current_line_end = (
+                self._active_end_index + 1
+                if speaking and self._active_end_index is not None
+                else current_line
+            )
             if self._closed:
                 status = "Closed"
             elif self._paused:
@@ -319,6 +330,7 @@ class ReaderSession:
                 speaking=speaking,
                 status=status,
                 last_error=self._last_error,
+                current_line_end=current_line_end,
             )
 
     def wait_until_finished(self, timeout: float | None = None) -> bool:
@@ -354,6 +366,29 @@ class ReaderSession:
     def _current_line_number(self) -> int | None:
         index = self._active_index if self._active_index is not None else self._position
         return index + 1 if index >= 0 else None
+
+    def _speech_chunk_locked(self, start: int) -> tuple[str, int] | None:
+        """Join visual rows that belong to one sentence before speaking them."""
+        first = self._lines[start].strip()
+        if not first:
+            return "", start
+        parts = [first]
+        end = start
+        if _sentence_ended(first):
+            return first, end
+
+        for index in range(start + 1, len(self._lines)):
+            text = self._lines[index].strip()
+            if not text:
+                return " ".join(parts), end
+            parts.append(text)
+            end = index
+            if _sentence_ended(text):
+                return " ".join(parts), end
+
+        if self._capture_finished:
+            return " ".join(parts), end
+        return None
 
     def _move_to_index(self, target: int) -> tuple[int | None, bool]:
         target = max(0, target)
@@ -411,10 +446,15 @@ class ReaderSession:
                         and self._interruptions_pending == 0
                     ):
                         index = self._cursor
-                        line = self._lines[index]
+                        chunk = self._speech_chunk_locked(index)
+                        if chunk is None:
+                            self._condition.wait()
+                            continue
+                        line, end_index = chunk
                         cancel = threading.Event()
                         generation = self._generation
                         self._active_index = index
+                        self._active_end_index = end_index
                         self._active_cancel = cancel
                         self._position = index
                         break
@@ -437,7 +477,17 @@ class ReaderSession:
                 if self._active_cancel is cancel:
                     self._active_cancel = None
                     self._active_index = None
+                    self._active_end_index = None
                 if generation == self._generation and self._cursor == index:
-                    self._cursor = index + 1
-                    self._position = index
+                    self._cursor = min(end_index + 1, len(self._lines))
+                    self._position = min(end_index, len(self._lines) - 1)
                 self._condition.notify_all()
+
+
+def _sentence_ended(text: str) -> bool:
+    """Check sentence-ending punctuation, ignoring trailing quote/bracket marks."""
+    closing = "\"'”’)]}»"
+    ending = text.rstrip()
+    while ending and ending[-1] in closing:
+        ending = ending[:-1].rstrip()
+    return ending.endswith((".", "!", "?", "…"))
