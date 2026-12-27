@@ -52,6 +52,13 @@ SHORTCUT_ACTIONS = (
         "CTRL+ALT+V",
     ),
     ShortcutAction(
+        "pause-resume",
+        "capture_shortcut_pause_reading",
+        "Pause / resume reading",
+        "Pause or resume readback",
+        "CTRL+ALT+P",
+    ),
+    ShortcutAction(
         "skip-line",
         "capture_shortcut_skip_line",
         "Skip current line",

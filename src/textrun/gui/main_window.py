@@ -225,8 +225,12 @@ class MainWindow(QMainWindow):
         controls = [
             ("◀ 5", "previous_five_line", "Previous 5-line boundary"),
             ("◀ Line", "previous_line", "Read the previous line"),
-            ("Skip Line", "skip_line", "Stop the current line and continue"),
-            ("Line ▶", "next_line", "Read the next line"),
+            (
+                "Skip Line",
+                "skip_line",
+                "Skip the active line, or the next pending line when idle",
+            ),
+            ("Line ▶", "next_line", "Read the next pending line"),
             ("5 ▶", "next_five_line", "Next 5-line boundary"),
         ]
         for label, action, tooltip in controls:
@@ -236,6 +240,14 @@ class MainWindow(QMainWindow):
                 lambda _checked=False, name=action: self._reader_action(name)
             )
             layout.addWidget(button)
+
+        self.btn_pause_reading = QPushButton("Pause Reading")
+        self.btn_pause_reading.setObjectName("pause_reading_button")
+        self.btn_pause_reading.setToolTip(
+            "Pause readback; resuming restarts the interrupted line"
+        )
+        self.btn_pause_reading.clicked.connect(self._toggle_reading_pause)
+        layout.addWidget(self.btn_pause_reading)
 
         btn_view = QPushButton("Show Reader View")
         btn_view.clicked.connect(self._show_reader_window)
@@ -425,7 +437,7 @@ class MainWindow(QMainWindow):
             )
         return monitors or None
 
-    def _setup_global_shortcuts(self) -> None:
+    def _setup_global_shortcuts(self, configure_portal: bool = False) -> None:
         from textrun.gui.shortcuts import GlobalShortcutBridge
 
         if self._shortcut_bridge is not None:
@@ -448,6 +460,7 @@ class MainWindow(QMainWindow):
         bridge = GlobalShortcutBridge("org.textrun.Textrun", shortcuts, parent=self)
         bridge.activated.connect(self._on_shortcut_activated)
         bridge.registered.connect(self._on_shortcuts_registered)
+        bridge.shortcuts_changed.connect(self._on_portal_shortcuts_changed)
         bridge.failed.connect(
             lambda msg: self.statusBar().showMessage(
                 f"Global shortcut unavailable: {msg}", 8000
@@ -455,6 +468,8 @@ class MainWindow(QMainWindow):
         )
         bridge.start()
         self._shortcut_bridge = bridge
+        if configure_portal:
+            bridge.configure()
 
     def _global_shortcut_values(self) -> dict[str, str]:
         """Return global bindings, using defaults for keys absent in old configs."""
@@ -465,7 +480,8 @@ class MainWindow(QMainWindow):
         }
 
     def _edit_global_shortcuts(self) -> None:
-        dialog = ShortcutSettingsDialog(self._global_shortcut_values(), self)
+        current_values = self._global_shortcut_values()
+        dialog = ShortcutSettingsDialog(current_values, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
 
@@ -478,7 +494,12 @@ class MainWindow(QMainWindow):
             )
             for action in SHORTCUT_ACTIONS
         }
-        global_cfg.update(dialog.shortcut_values())
+        values = dialog.shortcut_values()
+        changed = any(
+            values[key] != str(current_values.get(key, "")).strip().upper()
+            for key in values
+        )
+        global_cfg.update(values)
         try:
             target_file = self._write_config_file()
         except Exception as exc:
@@ -494,7 +515,7 @@ class MainWindow(QMainWindow):
             self.config._data,
             profile=self.profile_combo.currentText() or "global",
         )
-        self._setup_global_shortcuts()
+        self._setup_global_shortcuts(configure_portal=changed)
         self.statusBar().showMessage(f"Saved shortcuts to {target_file}", 4000)
 
     def _on_shortcuts_registered(self, info: list) -> None:
@@ -504,6 +525,41 @@ class MainWindow(QMainWindow):
                 6000,
             )
 
+    def _on_portal_shortcuts_changed(self, info: list) -> None:
+        """Persist bindings changed in the compositor's native shortcut UI."""
+        actions = {action.shortcut_id: action for action in SHORTCUT_ACTIONS}
+        updates = {
+            actions[shortcut_id].config_key: str(trigger or "").strip().upper()
+            for shortcut_id, trigger in info
+            if shortcut_id in actions
+        }
+        global_cfg = self.config._data.setdefault("global", {})
+        previous = {key: (key in global_cfg, global_cfg.get(key)) for key in updates}
+        if all(global_cfg.get(key) == value for key, value in updates.items()):
+            return
+
+        global_cfg.update(updates)
+        try:
+            target_file = self._write_config_file()
+        except Exception as exc:
+            for key, (was_present, value) in previous.items():
+                if was_present:
+                    global_cfg[key] = value
+                else:
+                    global_cfg.pop(key, None)
+            self.statusBar().showMessage(
+                f"Could not save compositor shortcuts: {exc}", 8000
+            )
+            return
+
+        self.config = Config(
+            self.config._data,
+            profile=self.profile_combo.currentText() or "global",
+        )
+        self.statusBar().showMessage(
+            f"Compositor shortcuts saved to {target_file}", 5000
+        )
+
     def _on_shortcut_activated(self, shortcut_id: str) -> None:
         if shortcut_id == "start-capture":
             self._start_capture()
@@ -511,6 +567,8 @@ class MainWindow(QMainWindow):
             self._stop_capture()
         elif shortcut_id == "stop-reading":
             self._stop_reading()
+        elif shortcut_id == "pause-resume":
+            self._toggle_reading_pause()
         elif shortcut_id == "skip-line":
             self._reader_action("skip_line")
         elif shortcut_id == "stop-all":
@@ -544,6 +602,7 @@ class MainWindow(QMainWindow):
         if self._pipeline is not None:
             self._pipeline.reader.close()
         self._pipeline = Pipeline(config)
+        self.btn_pause_reading.setText("Pause Reading")
         if self._reader_window is not None:
             self._reader_window.set_session(self._pipeline.reader)
 
@@ -571,14 +630,34 @@ class MainWindow(QMainWindow):
         if self._pipeline is None:
             return
         if self._pipeline.stop_reading():
+            self.btn_pause_reading.setText("Pause Reading")
             self.statusBar().showMessage(
                 "Readback stopped; capture continues", 3000
             )
+
+    def _toggle_reading_pause(self) -> None:
+        if self._pipeline is None:
+            self.statusBar().showMessage("Start a capture first", 3000)
+            return
+        reader = self._pipeline.reader
+        if reader.snapshot().paused:
+            if reader.resume_reading():
+                self.btn_pause_reading.setText("Pause Reading")
+                self.statusBar().showMessage("Readback resumed", 3000)
+            return
+        if reader.pause_reading():
+            self.btn_pause_reading.setText("Resume Reading")
+            self.statusBar().showMessage(
+                "Readback paused; resume restarts the current line", 3000
+            )
+        else:
+            self.statusBar().showMessage("Readback is already stopped", 3000)
 
     def _stop_all(self) -> None:
         if self._pipeline is None:
             return
         if self._pipeline.stop_all():
+            self.btn_pause_reading.setText("Pause Reading")
             self.statusBar().showMessage("Stopping capture and readback...", 3000)
 
     def _reader_action(self, action: str) -> None:
@@ -589,6 +668,11 @@ class MainWindow(QMainWindow):
         if target is None:
             self.statusBar().showMessage("No further line in that direction", 2500)
         else:
+            self.btn_pause_reading.setText(
+                "Resume Reading"
+                if self._pipeline.reader.snapshot().paused
+                else "Pause Reading"
+            )
             self.statusBar().showMessage(f"Reading line {target}", 2500)
 
     def _show_reader_window(self) -> None:

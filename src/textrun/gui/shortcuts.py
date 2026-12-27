@@ -80,12 +80,21 @@ if HAS_PORTAL:
         def on_deactivated(self, event):
             pass
 
+        def on_shortcuts_changed(self, session, shortcuts):
+            self._bridge.shortcuts_changed.emit(
+                [
+                    (shortcut.id, getattr(shortcut, "trigger_description", ""))
+                    for shortcut in shortcuts
+                ]
+            )
+
 
 class GlobalShortcutBridge(QObject):
     """Register shortcuts and emit activated(id) on the Qt thread."""
 
     activated = Signal(str)
     registered = Signal(list)  # list of (id, human-readable trigger)
+    shortcuts_changed = Signal(list)
     failed = Signal(str)
 
     def __init__(
@@ -99,14 +108,19 @@ class GlobalShortcutBridge(QObject):
         self._listener = None
         self._thread: threading.Thread | None = None
         self._stopped = threading.Event()
+        self._portal_backend = False
+        self._portal_bound = False
+        self._configure_requested = False
 
     def start(self) -> None:
         use_wayland = bool(sys.platform.startswith("linux") and _wayland_session())
         if use_wayland and HAS_PORTAL:
+            self._portal_backend = True
             self._start_portal()
         elif HAS_PYNPUT:
             self._start_pynput()
         elif HAS_PORTAL:
+            self._portal_backend = True
             self._start_portal()
         else:
             self.failed.emit(
@@ -128,6 +142,16 @@ class GlobalShortcutBridge(QObject):
                 self._listener.stop()
             except Exception:
                 pass
+
+    def configure(self) -> None:
+        """Ask the portal to open its native shortcut editor."""
+        if not self._portal_backend:
+            logger.debug("Native shortcut configuration is only available via portal")
+            return
+        self._configure_requested = True
+        loop = self._loop
+        if loop is not None and loop.is_running():
+            loop.call_soon_threadsafe(self._schedule_configure)
 
     # ── Portal backend ────────────────────────────────────────
 
@@ -164,9 +188,37 @@ class GlobalShortcutBridge(QObject):
             for s in self._shortcuts
         ]
         bound = await self._session.bind(shorts)
+        self._portal_bound = True
         info = [(s.id, getattr(s, "trigger_description", "")) for s in bound]
         if not self._stopped.is_set():
             self.registered.emit(info)
+        if self._configure_requested:
+            await self._configure_portal()
+
+    def _schedule_configure(self) -> None:
+        if (
+            self._configure_requested
+            and self._session is not None
+            and self._session.connected
+            and self._portal_bound
+        ):
+            self._loop.create_task(self._configure_portal())
+
+    async def _configure_portal(self) -> None:
+        if (
+            not self._configure_requested
+            or self._session is None
+            or not self._session.connected
+            or not self._portal_bound
+        ):
+            return
+        self._configure_requested = False
+        try:
+            await self._session.configure()
+        except Exception as exc:
+            logger.warning("Global shortcut configuration failed: %s", exc)
+            if not self._stopped.is_set():
+                self.failed.emit(f"portal configuration: {exc}")
 
     def _shutdown_loop(self) -> None:
         async def _close():

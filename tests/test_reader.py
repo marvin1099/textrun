@@ -36,6 +36,22 @@ def test_skip_line_interrupts_current_line_and_continues_at_next() -> None:
         session.close()
 
 
+def test_skip_line_skips_pending_line_that_next_line_would_read() -> None:
+    started: queue.Queue[str] = queue.Queue()
+    session = ReaderSession(_blocking_speaker(started))
+    session.start(live=False)
+    session.append_text("one\ntwo\nthree")
+
+    try:
+        assert session.next_line() == 1
+        assert session.skip_line() == 2
+        session.finish_capture()
+        assert _next_started(started) == "two"
+    finally:
+        session.stop_reading()
+        session.close()
+
+
 def test_previous_line_replays_previous_line() -> None:
     started: queue.Queue[str] = queue.Queue()
     session = ReaderSession(_blocking_speaker(started))
@@ -132,6 +148,61 @@ def test_stop_reading_cancels_audio_but_capture_can_continue() -> None:
         assert session.snapshot().current_line == 1
         assert not session.snapshot().reading_enabled
     finally:
+        session.close()
+
+
+def test_next_line_restarts_from_the_stopped_position() -> None:
+    started: queue.Queue[str] = queue.Queue()
+    session = ReaderSession(_blocking_speaker(started))
+    session.start(live=True)
+    session.finish_capture("one\ntwo\nthree")
+
+    try:
+        assert _next_started(started) == "one"
+        assert session.stop_reading()
+        assert session.wait_until_finished(timeout=1)
+        assert session.next_line() == 2
+        assert _next_started(started) == "two"
+    finally:
+        session.stop_reading()
+        session.close()
+
+
+def test_skip_line_restarts_from_the_stopped_position() -> None:
+    started: queue.Queue[str] = queue.Queue()
+    session = ReaderSession(_blocking_speaker(started))
+    session.start(live=True)
+    session.finish_capture("one\ntwo\nthree")
+
+    try:
+        assert _next_started(started) == "one"
+        assert session.stop_reading()
+        assert session.wait_until_finished(timeout=1)
+        assert session.skip_line() == 2
+        assert _next_started(started) == "two"
+    finally:
+        session.stop_reading()
+        session.close()
+
+
+def test_pause_resume_restarts_interrupted_line_from_the_beginning() -> None:
+    started: queue.Queue[str] = queue.Queue()
+    session = ReaderSession(_blocking_speaker(started))
+    session.start(live=True)
+    session.append_text("one\ntwo")
+
+    try:
+        assert _next_started(started) == "one"
+        assert session.pause_reading()
+        assert session.snapshot().paused
+        assert session.snapshot().status == "Paused"
+        assert session.resume_reading()
+        assert not session.snapshot().paused
+        assert _next_started(started) == "one"
+        assert session.next_line() == 2
+        assert _next_started(started) == "two"
+    finally:
+        session.stop_reading()
         session.close()
 
 

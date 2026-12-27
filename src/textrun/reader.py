@@ -24,6 +24,7 @@ class ReaderSnapshot:
     speaking: bool
     status: str
     last_error: str | None
+    paused: bool = False
 
 
 class ReaderSession:
@@ -54,6 +55,7 @@ class ReaderSession:
         self._capture_stop = threading.Event()
         self._capture_finished = False
         self._reading_enabled = True
+        self._paused = False
         self._live = True
         self._started = False
         self._closed = False
@@ -106,12 +108,35 @@ class ReaderSession:
             if not self._reading_enabled:
                 return False
             self._reading_enabled = False
+            self._paused = False
             self._cursor = len(self._lines)
             self._generation += 1
             interrupt = self._cancel_active_locked()
             self._condition.notify_all()
         self._interrupt(interrupt)
         return True
+
+    def pause_reading(self) -> bool:
+        """Pause readback, restarting an interrupted line when resumed."""
+        with self._condition:
+            if not self._reading_enabled or self._paused:
+                return False
+            self._paused = True
+            self._generation += 1
+            interrupt = self._cancel_active_locked()
+            self._condition.notify_all()
+        self._interrupt(interrupt)
+        return True
+
+    def resume_reading(self) -> bool:
+        """Resume readback from its current line or pending cursor."""
+        with self._condition:
+            if not self._paused:
+                return False
+            self._paused = False
+            self._reading_enabled = True
+            self._condition.notify_all()
+            return True
 
     def stop_all(self) -> bool:
         """Stop both capture and readback."""
@@ -168,6 +193,8 @@ class ReaderSession:
                 return None
             if self._active_index is not None:
                 target = self._active_index + 1
+            elif not self._reading_enabled:
+                target = max(0, self._position + 1)
             else:
                 target = self._cursor + 1
             self._reading_enabled = True
@@ -187,7 +214,15 @@ class ReaderSession:
             target = (
                 self._active_index + 1
                 if self._active_index is not None
-                else self._cursor
+                else (
+                    max(0, self._position + 1)
+                    if not self._reading_enabled
+                    else (
+                        max(self._cursor, self._position + 1)
+                        if self._paused
+                        else self._cursor
+                    )
+                )
             )
             if target >= len(self._lines):
                 if not self._capture_finished:
@@ -257,6 +292,8 @@ class ReaderSession:
             speaking = self._active_index is not None
             if self._closed:
                 status = "Closed"
+            elif self._paused:
+                status = "Paused"
             elif self._capture_stop.is_set() and not self._capture_finished:
                 status = "Stopping capture"
             elif not self._capture_finished and speaking:
@@ -278,6 +315,7 @@ class ReaderSession:
                 capture_finished=self._capture_finished,
                 capture_stop_requested=self._capture_stop.is_set(),
                 reading_enabled=self._reading_enabled,
+                paused=self._paused,
                 speaking=speaking,
                 status=status,
                 last_error=self._last_error,
@@ -322,6 +360,7 @@ class ReaderSession:
         if not self._lines:
             return None, False
         target = min(target, len(self._lines) - 1)
+        self._paused = False
         self._generation += 1
         self._cursor = target
         self._position = target
@@ -330,6 +369,7 @@ class ReaderSession:
         return target + 1, interrupt
 
     def _move_to_end(self) -> bool:
+        self._paused = False
         self._generation += 1
         self._cursor = len(self._lines)
         interrupt = self._cancel_active_locked()
@@ -365,6 +405,7 @@ class ReaderSession:
                 while not self._closed:
                     if (
                         self._reading_enabled
+                        and not self._paused
                         and self._cursor < len(self._lines)
                         and (self._live or self._capture_finished)
                         and self._interruptions_pending == 0

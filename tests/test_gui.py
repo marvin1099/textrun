@@ -17,9 +17,13 @@ def _install_fake_shortcut_bridge(monkeypatch) -> None:
         def __init__(self, _app_id, _shortcuts, parent=None):
             self.activated = Signal()
             self.registered = Signal()
+            self.shortcuts_changed = Signal()
             self.failed = Signal()
 
         def start(self):
+            return None
+
+        def configure(self):
             return None
 
         def stop(self):
@@ -211,6 +215,7 @@ class TestShortcutSettingsDialog:
             "capture_shortcut",
             "capture_shortcut_stop",
             "capture_shortcut_stop_reading",
+            "capture_shortcut_pause_reading",
             "capture_shortcut_skip_line",
             "capture_shortcut_stop_all",
             "capture_shortcut_previous_line",
@@ -224,15 +229,20 @@ class TestShortcutSettingsDialog:
         custom = dialog.findChild(
             qtwidgets.QKeySequenceEdit, "capture_shortcut_next_line"
         )
+        pause = dialog.findChild(
+            qtwidgets.QKeySequenceEdit, "capture_shortcut_pause_reading"
+        )
         clear_button = dialog.findChild(
             qtwidgets.QPushButton, "capture_shortcut_stop_reading_clear"
         )
         custom.setKeySequence(qtgui.QKeySequence("Ctrl+Alt+Right"))
+        pause.setKeySequence(qtgui.QKeySequence("Ctrl+Alt+P"))
         clear_button.click()
 
         values = dialog.shortcut_values()
         assert values["capture_shortcut"] == "CTRL+ALT+X"
         assert values["capture_shortcut_next_line"] == "CTRL+ALT+RIGHT"
+        assert values["capture_shortcut_pause_reading"] == "CTRL+ALT+P"
         assert values["capture_shortcut_stop_reading"] == ""
 
 
@@ -257,6 +267,7 @@ class TestGlobalShortcutEditor:
         registrations = []
         bridges = []
         reader_actions = []
+        configurations = []
 
         class FakeSignal:
             def __init__(self):
@@ -274,6 +285,7 @@ class TestGlobalShortcutEditor:
                 self.shortcuts = shortcuts
                 self.activated = FakeSignal()
                 self.registered = FakeSignal()
+                self.shortcuts_changed = FakeSignal()
                 self.failed = FakeSignal()
                 bridges.append(self)
 
@@ -283,6 +295,9 @@ class TestGlobalShortcutEditor:
             def stop(self):
                 return None
 
+            def configure(self):
+                configurations.append(self)
+
         monkeypatch.setattr(shortcuts_module, "GlobalShortcutBridge", FakeBridge)
         app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
         window = MainWindow(Config({"global": {"tts_enabled": False}}))
@@ -291,6 +306,7 @@ class TestGlobalShortcutEditor:
             "start-capture",
             "stop-capture",
             "stop-reading",
+            "pause-resume",
             "skip-line",
             "stop-all",
             "previous-line",
@@ -301,6 +317,23 @@ class TestGlobalShortcutEditor:
         assert {item["id"] for item in registrations[-1]} == expected_ids
 
         class FakeReader:
+            paused = False
+
+            def snapshot(self):
+                from types import SimpleNamespace
+
+                return SimpleNamespace(paused=self.paused)
+
+            def pause_reading(self):
+                reader_actions.append("pause_reading")
+                self.paused = True
+                return True
+
+            def resume_reading(self):
+                reader_actions.append("resume_reading")
+                self.paused = False
+                return True
+
             def previous_line(self):
                 reader_actions.append("previous_line")
                 return 1
@@ -334,6 +367,14 @@ class TestGlobalShortcutEditor:
             "previous_five_line",
             "next_five_line",
         ]
+        pause_button = window.findChild(qtwidgets.QPushButton, "pause_reading_button")
+        assert pause_button is not None
+        assert pause_button.text() == "Pause Reading"
+        pause_button.click()
+        assert pause_button.text() == "Resume Reading"
+        bridges[0].activated.emit("pause-resume")
+        assert pause_button.text() == "Pause Reading"
+        assert reader_actions[-2:] == ["pause_reading", "resume_reading"]
 
         edit_button = window.findChild(
             qtwidgets.QPushButton, "global_shortcuts_button"
@@ -345,7 +386,7 @@ class TestGlobalShortcutEditor:
             edit = dialog.findChild(
                 qtwidgets.QKeySequenceEdit, "capture_shortcut_previous_line"
             )
-            edit.setKeySequence(qtgui.QKeySequence("Ctrl+Alt+P"))
+            edit.setKeySequence(qtgui.QKeySequence("Ctrl+Alt+L"))
             dialog.accept()
 
         qtcore.QTimer.singleShot(0, update_dialog)
@@ -354,7 +395,7 @@ class TestGlobalShortcutEditor:
         saved = tomllib.loads(
             (tmp_path / "textrun" / "config.toml").read_text(encoding="utf-8")
         )
-        assert saved["global"]["capture_shortcut_previous_line"] == "CTRL+ALT+P"
+        assert saved["global"]["capture_shortcut_previous_line"] == "CTRL+ALT+L"
         assert {
             item["id"] for item in registrations[-1]
         } == expected_ids
@@ -363,7 +404,17 @@ class TestGlobalShortcutEditor:
             for item in registrations[-1]
             if item["id"] == "previous-line"
         )
-        assert previous_line["trigger"] == "CTRL+ALT+P"
+        assert previous_line["trigger"] == "CTRL+ALT+L"
+        assert configurations == [bridges[-1]]
+        bridges[-1].shortcuts_changed.emit([("next-line", "CTRL+ALT+M")])
+        saved = tomllib.loads(
+            (tmp_path / "textrun" / "config.toml").read_text(encoding="utf-8")
+        )
+        assert saved["global"]["capture_shortcut_next_line"] == "CTRL+ALT+M"
+
+        qtcore.QTimer.singleShot(0, lambda: app.activeModalWidget().accept())
+        edit_button.click()
+        assert configurations == [bridges[1]]
 
 
 class TestApplyAppIcon:

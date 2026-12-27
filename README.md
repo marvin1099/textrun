@@ -288,14 +288,15 @@ Features:
 - **Region picker** click and drag to select capture area
 - **Backend reorder** drag and drop to change fallback order
 - **Start/Stop buttons + global shortcuts** capture without touching the CLI
-- **Reader controls** skip, go back/forward by line, and jump to 5-line boundaries
+- **Reader controls** pause/resume, skip, go back/forward by line, and jump to
+  5-line boundaries
 - **Read-along window** shows the transcript and highlights the current line; move it to another screen
 - **Copy command** copies `textrun -p <profile>` to clipboard
 - **Save config** writes settings to `~/.config/textrun/config.toml`
 
-Headless variant: `textrun --shortcuts` registers the global shortcuts
-(`capture_shortcut`, `capture_shortcut_stop`) and waits without showing a
-window; captures run with the selected profile's saved config.
+Headless variant: `textrun --shortcuts` registers the configured global
+shortcuts and waits without showing a window; captures run with the selected
+profile's saved config.
 
 Tip: run `textrun --install-desktop` once. The Wayland global-shortcuts
 portal attributes shortcuts to the launching app, started from a
@@ -378,18 +379,23 @@ live_queue_chunks = true  # see below
 
 The stitcher holds back the last two lines until later frames confirm
 them; when capture ends they are flushed and read too. **Stop Capture**
-stops scrolling and finishes reading the collected text. **Stop Reading**
+stops scrolling and finishes reading the collected text. **Pause Reading**
+interrupts the current line and resumes it from the beginning. **Stop Reading**
 cancels active and queued speech but leaves capture running. **Stop All**
-ends both immediately while preserving the collected text.
+ends both immediately while preserving the collected text. **Skip Line**
+skips the active line (or the next pending line while idle); **Line ▶** reads
+the next pending line.
 
 Global shortcuts can be edited in the GUI using **Global Shortcuts…**; clear
-an entry there to disable it. The defaults are:
+an entry there to disable it. On Wayland, saving changed shortcuts also opens
+the compositor's native shortcut configuration. The defaults are:
 
 | Action | Shortcut |
 |--------|----------|
 | Start capture | `CTRL+ALT+X` |
 | Stop capture, finish readback | `CTRL+ALT+Z` |
 | Stop reading only | `CTRL+ALT+V` |
+| Pause / resume reading | `CTRL+ALT+P` |
 | Skip current line | `CTRL+ALT+C` |
 | Stop capture and readback | `CTRL+ALT+SHIFT+X` |
 | Previous line | `CTRL+ALT+LEFT` |
