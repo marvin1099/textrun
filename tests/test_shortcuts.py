@@ -45,6 +45,13 @@ def test_portal_configuration_opens_after_bind_and_forwards_changes(monkeypatch)
                 for item in shortcuts
             ]
 
+        async def list_shortcuts(self):
+            return (
+                [SimpleNamespace(id="next-line", trigger_description="Ctrl+Alt+N")]
+                if "bind-finished" in calls
+                else []
+            )
+
         async def configure(self):
             calls.append("configure")
             self.callback.on_shortcuts_changed(
@@ -92,3 +99,74 @@ def test_portal_configuration_opens_after_bind_and_forwards_changes(monkeypatch)
         assert changed_info == [[("next-line", "Ctrl+Alt+M")]]
     finally:
         bridge.stop()
+
+
+@pytest.mark.parametrize("can_list", [True, False])
+def test_portal_reapplies_saved_shortcuts_in_new_session(monkeypatch, can_list):
+    if not shortcuts_module.HAS_PORTAL:
+        pytest.skip("global-shortcut-portal is not installed")
+
+    calls = []
+
+    async def connect():
+        return None
+
+    class FakeSession:
+        bound = False
+
+        def __init__(self, _portal, app_id=None, callback=None):
+            self.connect = connect
+            self.callback = callback
+
+        async def list_shortcuts(self):
+            calls.append("list")
+            if not can_list:
+                raise RuntimeError("list unavailable")
+            if not self.bound:
+                return [
+                    SimpleNamespace(id="next-line", trigger_description="Ctrl+Alt+O"),
+                    SimpleNamespace(id="stop-all", trigger_description="Ctrl+Alt+S"),
+                ]
+            return [SimpleNamespace(id="next-line", trigger_description="Ctrl+Alt+N")]
+
+        async def bind(self, shortcuts):
+            calls.append([(s.id, s.preferred_trigger) for s in shortcuts])
+            self.callback.on_shortcuts_changed(
+                self, [SimpleNamespace(id="previous-line", trigger_description="")]
+            )
+            self.bound = True
+            return [
+                SimpleNamespace(id="next-line", trigger_description="Ctrl+Alt+N"),
+                SimpleNamespace(id="previous-line", trigger_description="Meta+Left"),
+            ]
+
+    monkeypatch.setattr(
+        shortcuts_module, "Portal", lambda: SimpleNamespace(connect=connect)
+    )
+    monkeypatch.setattr(shortcuts_module, "GlobalShortcutsSession", FakeSession)
+    bridge = shortcuts_module.GlobalShortcutBridge(
+        "org.textrun.Textrun",
+        [
+            {"id": "next-line", "description": "Next line", "trigger": "CTRL+ALT+N"},
+            {"id": "previous-line", "description": "Previous line", "trigger": "META+LEFT"},
+        ],
+    )
+    registered, failures, changed = [], [], []
+    bridge.registered.connect(registered.append)
+    bridge.failed.connect(failures.append)
+    bridge.shortcuts_changed.connect(changed.append)
+
+    asyncio.run(bridge._setup_portal())
+
+    assert calls == [
+        "list",
+        [("next-line", "CTRL+ALT+n"), ("previous-line", "LOGO+Left")],
+        "list",
+    ]
+    assert changed == []
+    if can_list:
+        assert registered == [[("next-line", "Ctrl+Alt+N")]]
+        assert failures == ["could not restore: Previous line"]
+    else:
+        assert registered == [[("next-line", "Ctrl+Alt+N"), ("previous-line", "Meta+Left")]]
+        assert failures == []

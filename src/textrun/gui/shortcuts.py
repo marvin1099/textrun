@@ -68,6 +68,37 @@ def _to_pynput_combo(trigger: str) -> str | None:
     return "+".join(parts) or None
 
 
+def _to_portal_trigger(trigger: str) -> str:
+    """Translate common Qt key names to the portal's case-sensitive XKB names."""
+    modifiers, separator, key = trigger.strip().rpartition("+")
+    aliases = {
+        "ESC": "Escape",
+        "ESCAPE": "Escape",
+        "DEL": "Delete",
+        "DELETE": "Delete",
+        "INS": "Insert",
+        "INSERT": "Insert",
+        "ENTER": "KP_Enter",
+        "PGUP": "Page_Up",
+        "PGDOWN": "Page_Down",
+        "SPACE": "space",
+        "BACKSPACE": "BackSpace",
+    }
+    if key.upper() in {"UP", "DOWN", "LEFT", "RIGHT", "HOME", "END", "RETURN", "TAB"}:
+        key = key.title()
+    elif len(key) == 1 and key.isalpha():
+        key = key.lower()
+    else:
+        key = aliases.get(key.upper(), key)
+    if not separator:
+        return key
+    modifiers = "+".join(
+        "LOGO" if part in {"META", "SUPER", "WIN", "CMD"} else part
+        for part in modifiers.upper().split("+")
+    )
+    return f"{modifiers}+{key}"
+
+
 if HAS_PORTAL:
 
     class _PortalCallback(SessionCallback):
@@ -75,16 +106,23 @@ if HAS_PORTAL:
             self._bridge = bridge
 
         def on_activated(self, event):
-            self._bridge.activated.emit(event.shortcut_id)
+            if (
+                not self._bridge._stopped.is_set()
+                and event.shortcut_id in self._bridge._shortcut_ids
+            ):
+                self._bridge.activated.emit(event.shortcut_id)
 
         def on_deactivated(self, event):
             pass
 
         def on_shortcuts_changed(self, session, shortcuts):
+            if not self._bridge._portal_bound or self._bridge._stopped.is_set():
+                return
             self._bridge.shortcuts_changed.emit(
                 [
                     (shortcut.id, getattr(shortcut, "trigger_description", ""))
                     for shortcut in shortcuts
+                    if shortcut.id in self._bridge._shortcut_ids
                 ]
             )
 
@@ -103,6 +141,7 @@ class GlobalShortcutBridge(QObject):
         super().__init__(parent)
         self._app_id = app_id
         self._shortcuts = shortcuts
+        self._shortcut_ids = {shortcut["id"] for shortcut in shortcuts}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._session = None
         self._listener = None
@@ -179,21 +218,52 @@ class GlobalShortcutBridge(QObject):
             portal, app_id=self._app_id, callback=_PortalCallback(self)
         )
         await self._session.connect()
+        previous = await self._list_portal_shortcuts()
+        if previous is not None:
+            logger.debug(
+                "Wayland shortcuts from previous session: %s",
+                sorted(shortcut.id for shortcut in previous),
+            )
+        if self._stopped.is_set():
+            return
+
         shorts = [
             Shortcut(
                 id=s["id"],
                 description=s["description"],
-                preferred_trigger=s.get("trigger") or "",
+                preferred_trigger=_to_portal_trigger(s.get("trigger") or ""),
             )
             for s in self._shortcuts
         ]
+        # ListShortcuts reports historical bindings until this session binds.
         bound = await self._session.bind(shorts)
+        active = await self._list_portal_shortcuts()
+        if self._stopped.is_set():
+            return
         self._portal_bound = True
-        info = [(s.id, getattr(s, "trigger_description", "")) for s in bound]
-        if not self._stopped.is_set():
-            self.registered.emit(info)
+        info = [
+            (s.id, s.trigger_description)
+            for s in (bound if active is None else active)
+            if s.id in self._shortcut_ids and getattr(s, "trigger_description", "")
+        ]
+        self.registered.emit(info)
+        missing = self._shortcut_ids.difference(shortcut_id for shortcut_id, _ in info)
+        if missing:
+            descriptions = [
+                s["description"] for s in self._shortcuts if s["id"] in missing
+            ]
+            self.failed.emit("could not restore: " + ", ".join(descriptions))
         if self._configure_requested:
             await self._configure_portal()
+
+    async def _list_portal_shortcuts(self) -> list | None:
+        try:
+            return await self._session.list_shortcuts()
+        except Exception as exc:
+            # Some portal backends cannot list shortcuts. Still attempt to bind
+            # them and use the bind response when verification is unavailable.
+            logger.debug("Could not list Wayland shortcuts: %s", exc)
+            return None
 
     def _schedule_configure(self) -> None:
         if (
