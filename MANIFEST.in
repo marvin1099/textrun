@@ -1,0 +1,4 @@
+include config/default.toml
+include tests/fixtures/readme_scroll/after.txt
+include tests/fixtures/readme_scroll/before.txt
+include tests/fixtures/readme_scroll/usage.png
