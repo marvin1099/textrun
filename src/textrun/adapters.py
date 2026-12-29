@@ -242,7 +242,9 @@ def rapidocr_extract(context: dict[str, Any]) -> str:
     if not predictions:
         return ""
 
+    layout = context.get("ocr_layout", False)
     lines = []
+    boxed_lines = []
     for item in predictions:
         if isinstance(item, dict):
             text = item.get("text", "")
@@ -252,6 +254,19 @@ def rapidocr_extract(context: dict[str, Any]) -> str:
             text = item
         if text:
             lines.append(str(text))
+            if (
+                layout
+                and isinstance(item, (list, tuple))
+                and len(item) >= 3
+                and isinstance(item[0], (list, tuple))
+                and item[0]
+            ):
+                boxed_lines.append((str(text), item[0]))
+
+    if layout and len(boxed_lines) == len(lines):
+        from textrun.ocr_layout import text_from_boxes
+
+        return text_from_boxes(boxed_lines)
     return "\n".join(lines)
 
 

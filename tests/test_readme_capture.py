@@ -11,7 +11,8 @@ from textrun.stitcher import LiveStitcher, stitch_text
 _FIXTURE = Path(__file__).parent / "fixtures" / "readme_scroll"
 
 
-def test_readme_usage_capture_keeps_commands_in_order():
+@pytest.mark.parametrize("layout", [False, True])
+def test_readme_usage_capture_keeps_commands_in_order(layout):
     if not shutil.which("tesseract"):
         pytest.skip("Tesseract is not installed")
     pytesseract = pytest.importorskip("pytesseract")
@@ -20,6 +21,7 @@ def test_readme_usage_capture_keeps_commands_in_order():
 
     config = {
         "chain": ["tesseract"],
+        "layout": layout,
         "backends": {
             "tesseract": {
                 "type": "library",

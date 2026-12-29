@@ -1,25 +1,29 @@
-"""Rebuild visual text rows and section breaks from Tesseract word boxes."""
+"""Rebuild visual text rows and section breaks from OCR geometry."""
 
 from __future__ import annotations
 
 import csv
 import logging
 import re
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from statistics import median, median_low
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
+_EXPLICIT_PSM = re.compile(r"(?:^|\s)--?psm(?:[=\s]|$)")
+
 
 @dataclass(frozen=True)
 class _Line:
     paragraph: tuple[str, str, str]
     text: str
-    left: int
-    top: int
-    right: int
-    bottom: int
+    left: float
+    top: float
+    right: float
+    bottom: float
 
 
 def tesseract_layout(
@@ -45,24 +49,67 @@ def tesseract_layout(
             )
         )
 
-    lines = recognize(config)
-    if not re.search(r"(?:^|\s)--?psm(?:[=\s]|$)", config):
-        fragments = _split_rows(lines)
-        if fragments >= 3:
-            try:
-                retry = recognize(f"{config} --psm 6".strip())
-            except RuntimeError as exc:
-                logger.debug("Tesseract single-block retry failed: %s", exc)
-            else:
-                if (
-                    len(retry) >= (len(lines) - fragments) * 0.7
-                    and _split_rows(retry) < fragments
-                ):
-                    logger.debug(
-                        "Repaired %d split OCR rows with Tesseract PSM 6", fragments
-                    )
-                    lines = retry
+    lines, _ = _repair_segmentation(recognize, config)
     return _format_lines(lines)
+
+
+def tesseract_plain(
+    image: Any,
+    lang: str | None = None,
+    config: str = "",
+    nice: int = 0,
+    output_type: str = "string",
+    timeout: float = 0,
+) -> str:
+    """Keep Tesseract's native text output, repairing split rows if needed."""
+    import pytesseract
+
+    options = dict(image=image, lang=lang, nice=nice, timeout=timeout)
+    text = pytesseract.image_to_string(**options, config=config, output_type=output_type)
+    if not isinstance(text, str) or _EXPLICIT_PSM.search(config):
+        return text
+
+    # A column incorrectly split down the middle often leaves the same tiny
+    # prefixes on separate lines. Only then pay for a geometry check.
+    rows = (line.strip() for line in text.splitlines())
+    short_rows = Counter(row for row in rows if row.isalnum() and len(row) <= 4)
+    if max(short_rows.values(), default=0) < 3:
+        return text
+
+    def recognize(options_config: str) -> list[_Line]:
+        return _read_lines(pytesseract.image_to_data(**options, config=options_config))
+
+    try:
+        _, repaired_config = _repair_segmentation(recognize, config)
+        if repaired_config != config:
+            return pytesseract.image_to_string(
+                **options, config=repaired_config, output_type=output_type
+            )
+    except RuntimeError as exc:
+        logger.debug("Could not verify or repair split plain OCR rows: %s", exc)
+    return text
+
+
+def _repair_segmentation(
+    recognize: Callable[[str], list[_Line]], config: str
+) -> tuple[list[_Line], str]:
+    lines = recognize(config)
+    if _EXPLICIT_PSM.search(config):
+        return lines, config
+    fragments = _split_rows(lines)
+    if fragments < 3:
+        return lines, config
+
+    retry_config = f"{config} --psm 6".strip()
+    try:
+        retry = recognize(retry_config)
+    except RuntimeError as exc:
+        logger.debug("Tesseract single-block retry failed: %s", exc)
+        return lines, config
+    if len(retry) >= (len(lines) - fragments) * 0.7 and _split_rows(retry) < fragments:
+        logger.debug("Repaired %d split OCR rows with Tesseract PSM 6", fragments)
+        return retry, retry_config
+    return lines, config
 
 
 def _read_lines(tsv: str) -> list[_Line]:
@@ -115,6 +162,16 @@ def _split_rows(lines: list[_Line]) -> int:
 def text_from_tsv(tsv: str) -> str:
     """Keep OCR reading order and infer blank rows from relative spacing."""
     return _format_lines(_read_lines(tsv))
+
+
+def text_from_boxes(boxed_lines: list[tuple[str, list[list[float]]]]) -> str:
+    """Infer section breaks from line boxes in RapidOCR's reading order."""
+    lines = []
+    for text, box in boxed_lines:
+        x, y = zip(*box)
+        # RapidOCR does not assign block or paragraph IDs.
+        lines.append(_Line(("", "", ""), text, min(x), min(y), max(x), max(y)))
+    return _format_lines(lines)
 
 
 def _format_lines(visual_rows: list[_Line]) -> str:

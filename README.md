@@ -182,9 +182,9 @@ adapter = "textrun.adapters"
 function = "speechd_say"
 ```
 
-Tesseract uses word positions to keep visual rows and insert paragraph breaks
-where it sees larger gaps, including headings separated by whitespace. Set
-`layout = false` under `[global.ocr]` to use Tesseract's plain-text output.
+Tesseract uses word positions and RapidOCR uses line boxes to insert paragraph
+breaks where they see larger gaps, including headings separated by whitespace.
+Set `layout = false` under `[global.ocr]` to use plain output from either engine.
 Other OCR backends continue to use their configured output.
 
 The reader joins wrapped rows and splits speech at sentence or paragraph

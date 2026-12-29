@@ -112,7 +112,7 @@ env = {}
 # ── OCR ──────────────────────────────────────────────────────
 [global.ocr]
 chain = ["tesseract", "rapidocr"]
-# Use Tesseract word coordinates to infer paragraph and section gaps.
+# Use Tesseract word coordinates or RapidOCR line boxes to infer section gaps.
 layout = true
 
 [global.ocr.backends.tesseract]

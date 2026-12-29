@@ -31,21 +31,20 @@ def extract_text(
     if not chain:
         return BackendResult(success=False, error="No OCR backends configured")
 
-    if config.get("layout", True):
-        # Upgrade existing pytesseract text configurations without changing
-        # their arguments, backend names, or fallback order.
-        backends = {
-            name: {
-                **backend,
-                "library": "textrun.ocr_layout",
-                "function": "tesseract_layout",
-            }
-            if (
-                backend.get("type") == "library"
-                and backend.get("library") == "pytesseract"
-                and backend.get("function") == "image_to_string"
-            )
-            else backend
-            for name, backend in backends.items()
+    layout = config.get("layout", True)
+    # Both Tesseract modes repair split rows, with separate text formatting.
+    backends = {
+        name: {
+            **backend,
+            "library": "textrun.ocr_layout",
+            "function": "tesseract_layout" if layout else "tesseract_plain",
         }
-    return run_chain(chain, backends, context, skip)
+        if (
+            backend.get("type") == "library"
+            and backend.get("library") == "pytesseract"
+            and backend.get("function") == "image_to_string"
+        )
+        else backend
+        for name, backend in backends.items()
+    }
+    return run_chain(chain, backends, {**context, "ocr_layout": layout}, skip)

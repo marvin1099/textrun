@@ -11,7 +11,6 @@ from textrun.adapters import (
     playsound3_play,
     pyautogui_scroll,
     pyscreenshot_capture,
-    rapidocr_extract,
 )
 
 
@@ -30,16 +29,22 @@ def test_pyautogui_scroll_moves_down(monkeypatch):
     assert calls == [-4]
 
 
-def test_rapidocr_adapter_returns_plain_text(monkeypatch):
+@pytest.mark.parametrize(
+    ("layout", "expected"), [(False, "first\nsecond"), (True, "first\n\nsecond")]
+)
+def test_rapidocr_backend_uses_layout_setting(monkeypatch, layout, expected):
     import sys
     import types
+
+    import textrun.adapters as adapters
+    from textrun.backends.ocr import extract_text
 
     class FakeOCR:
         def __call__(self, _image_path):
             return (
                 [
-                    [[[0, 0], [1, 0], [1, 1], [0, 1]], "first", 0.99],
-                    [[[0, 2], [1, 2], [1, 3], [0, 3]], "second", 0.98],
+                    [[[0, 0], [20, 0], [20, 10], [0, 10]], "first", 0.99],
+                    [[[0, 35], [20, 35], [20, 45], [0, 45]], "second", 0.98],
                 ],
                 [0.01, 0.02],
             )
@@ -49,10 +54,21 @@ def test_rapidocr_adapter_returns_plain_text(monkeypatch):
         "rapidocr_onnxruntime",
         types.SimpleNamespace(RapidOCR=FakeOCR),
     )
-    import textrun.adapters as adapters
-
     monkeypatch.setattr(adapters, "_rapidocr_engine", None)
-    assert rapidocr_extract({"image_path": "shot.png"}) == "first\nsecond"
+    config = {
+        "chain": ["rapidocr"],
+        "layout": layout,
+        "backends": {
+            "rapidocr": {
+                "type": "adapter",
+                "adapter": "textrun.adapters",
+                "function": "rapidocr_extract",
+            },
+        },
+    }
+    result = extract_text(config, {"image_path": "shot.png"})
+    assert result.success, result.error
+    assert result.output == expected
 
 
 def test_playsound3_play_stops_sound_when_cancelled(monkeypatch, tmp_path):
